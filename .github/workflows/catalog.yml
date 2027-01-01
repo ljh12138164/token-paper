@@ -1,5 +1,8 @@
 name: Refresh model catalog
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/catalog.yml', 'scripts/sync_models.py', 'scripts/verify-vocab.cjs']
   schedule:
     - cron: '19 1,7,13,19 * * *'
   workflow_dispatch:
@@ -32,4 +35,5 @@ jobs:
           CATALOG_SYNC_KEY: ${{ secrets.CATALOG_SYNC_KEY }}
           CATALOG_API: https://token-api.ljhboard.cn
         run: python3 scripts/sync_models.py publish
+
 

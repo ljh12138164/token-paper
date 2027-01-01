@@ -1,6 +1,7 @@
 """Collect public metadata. Only the separate publish step holds a write credential."""
 import concurrent.futures
 import json
+import http.client
 import os
 import re
 import subprocess
@@ -80,12 +81,21 @@ def publish():
     root=os.environ['CATALOG_API']
     if root!='https://token-api.ljhboard.cn': raise ValueError('Check target')
     url=root+'/internal/sync'
-    result=json.loads(fetch(url,json.loads(Path('candidate.json').read_text())))
+    candidate=json.loads(Path('candidate.json').read_text())
+    try:
+        result=json.loads(fetch(url,candidate))
+    except (http.client.RemoteDisconnected,TimeoutError,ConnectionResetError):
+        time.sleep(10)
+        result=json.loads(fetch(url,candidate))
     expected=result['catalog']
     print('Published revision',expected['updated'],'changed',result['changed'])
     for attempt in range(5):
         try:
             if json.loads(fetch(root+'/api/catalog'))==expected:
+                if 'GITHUB_OUTPUT' in os.environ:
+                    with open(os.environ['GITHUB_OUTPUT'],'a') as output:
+                        print('revision='+expected['updated'],file=output)
+                        print('month='+time.strftime('%Y-%m',time.gmtime()),file=output)
                 print('Verified', {k:len(expected[k]) for k in ('gpt','deepseek','gemini')})
                 return
         except (ValueError,OSError): pass

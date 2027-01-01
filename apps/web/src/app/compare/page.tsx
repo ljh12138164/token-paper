@@ -15,11 +15,10 @@ export default function ComparePage() {
           MULTI-MODEL BENCHMARK {'//'} COST ESTIMATOR
         </span>
         <h1 className="mt-2 text-balance text-3xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-5xl sm:leading-[1.15]">
-          多模型 Token 对比与 API 费用估算
+          多模型 Token 对比与 API 账单模拟器
         </h1>
         <p className="mt-4 max-w-2xl text-sm sm:text-base leading-relaxed text-slate-600 dark:text-slate-400">
-          一次输入同时对比 GPT-6、DeepSeek、Qwen、GLM、Kimi
-          的本地分词效率与预估账单，所有单价与汇率均可按实际合同价随时调整。
+          支持按真实文本分词或直接填调用规模（总输入、缓存读取、输出、日请求数、天数）模拟月度账单。单价按版本化价表标注来源，未知单价不按免费计算，分享链接不包含原文。
         </p>
       </section>
       <section className="relative mx-auto max-w-[1120px] px-5 sm:px-8">

@@ -2,9 +2,28 @@ import { z } from 'zod'
 
 const limit = z.number().int().positive().max(100_000_000)
 const base = z.object({ contextWindow: limit, maxOutput: limit, maxInput: limit.optional() })
+const extraModel = base.extend({
+  id: z.string().regex(/^[a-z0-9][a-z0-9.-]{1,48}$/),
+  provider: z.enum(['qwen', 'glm', 'kimi']),
+  label: z.string().min(1).max(60),
+  repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
+  revision: z.string().regex(/^[0-9a-f]{40}$/)
+})
+const unverifiedItem = z.object({
+  provider: z.string().min(1).max(32),
+  id: z.string().min(1).max(100),
+  reason: z.string().min(1).max(200),
+  source: z.string().url().max(300)
+})
 const local = z.object({
   gpt: z
-    .array(base.extend({ id: z.string().regex(/^gpt-[56](?:\.\d+)?-[a-z0-9-]{1,40}$/) }))
+    .array(
+      base.extend({
+        id: z.string().regex(/^gpt-[56](?:\.\d+)?-[a-z0-9-]{1,40}$/),
+        encoding: z.literal('o200k_base').optional(),
+        encodingVerified: z.boolean().optional()
+      })
+    )
     .min(1)
     .max(24),
   deepseek: z
@@ -15,7 +34,9 @@ const local = z.object({
         revision: z.string().regex(/^[0-9a-f]{40}$/)
       })
     )
-    .length(2)
+    .length(2),
+  extra: z.array(extraModel).max(20).optional(),
+  unverified: z.array(unverifiedItem).max(50).optional()
 })
 const catalogSchema = local.extend({
   gemini: z
@@ -100,6 +121,13 @@ export function guard(previous: Catalog | null, next: Catalog) {
       Math.max(1, Math.floor(before.length / 3))
     )
       throw Error('mass removal: ' + key)
+  }
+  if (next.extra) {
+    if (
+      new Set(next.extra.map((m) => m.id)).size !== next.extra.length ||
+      next.extra.some((m) => m.maxOutput > m.contextWindow || (m.maxInput ?? 0) > m.contextWindow)
+    )
+      throw Error('invalid limits or duplicates: extra')
   }
 }
 export async function sync(request: Request, env: Env) {

@@ -3,9 +3,10 @@
 import { ArrowRight, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ModelSelect } from '@/components/model-select'
+import { TurnstileWidget, turnstileSiteKey } from '@/components/turnstile-widget'
 import { Button } from '@/components/ui/button'
 import { defaultModel, type ModelId, useCatalog } from '@/lib/models'
-import { countRemoteTokens } from '@/lib/provider-api'
+import { countRemoteTokens, type RemoteProvider } from '@/lib/provider-api'
 import { countLocalTokens } from '@/lib/tokenizers'
 
 type InputMode = 'text' | 'manual'
@@ -16,6 +17,8 @@ export function ContextWindowTool() {
   const [text, setText] = useState('把准备发送给模型的文本粘贴到这里。')
   const [manualCount, setManualCount] = useState(10_000)
   const [textCount, setTextCount] = useState<number>()
+  const [turnstileToken, setTurnstileToken] = useState<string | undefined>()
+  const [turnstileReset, setTurnstileReset] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const sequence = useRef(0)
@@ -48,18 +51,27 @@ export function ContextWindowTool() {
     return () => window.clearTimeout(timer)
   }, [inputMode, model.mode, model.tokenizer, modelId, text])
 
-  async function countGemini() {
+  async function countRemote() {
     const request = ++sequence.current
     setLoading(true)
     setError('')
     try {
-      const result = await countRemoteTokens('gemini', model.id, text)
+      const result = await countRemoteTokens(
+        model.provider as RemoteProvider,
+        model.id,
+        text,
+        undefined,
+        turnstileToken
+      )
       if (sequence.current === request) setTextCount(result.inputTokens)
     } catch (cause) {
       if (sequence.current === request)
-        setError(cause instanceof Error ? cause.message : 'Gemini 官方计数服务暂不可用')
+        setError(
+          cause instanceof Error ? cause.message : `${model.providerLabel} 官方计数服务暂不可用`
+        )
     } finally {
       if (sequence.current === request) setLoading(false)
+      if (turnstileSiteKey) setTurnstileReset((n) => n + 1)
     }
   }
 
@@ -124,15 +136,23 @@ export function ContextWindowTool() {
                 <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
                   {model.mode === 'local'
                     ? '● LOCAL_WASM // 浏览器端实时计数'
-                    : '⚡ CLOUD_API // Google 官方计数服务'}
+                    : `⚡ CLOUD_API // ${model.providerLabel} 官方计数服务`}
                 </p>
                 {model.mode === 'official-api' && (
-                  <Button onClick={countGemini} disabled={loading || !text}>
+                  <Button
+                    onClick={countRemote}
+                    disabled={loading || !text || Boolean(turnstileSiteKey && !turnstileToken)}
+                  >
                     {loading && <LoaderCircle aria-hidden className="size-4 animate-spin" />}
                     计算占用
                   </Button>
                 )}
               </div>
+              {model.mode === 'official-api' && turnstileSiteKey && (
+                <div className="border-t border-slate-200 bg-slate-50/50 px-5 py-2 sm:px-7 dark:border-white/[0.08] dark:bg-[#080c14]/50">
+                  <TurnstileWidget onToken={setTurnstileToken} resetSignal={turnstileReset} />
+                </div>
+              )}
             </>
           ) : (
             <div className="flex min-h-96 flex-col justify-center px-6 py-12 sm:px-12">

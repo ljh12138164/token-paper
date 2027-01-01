@@ -5,6 +5,7 @@ export type LocalTokenResult = {
   ids: number[]
   pieces: LocalTokenPiece[]
   mode: 'local-exact'
+  vocabSource?: string
 }
 
 export type LocalTokenPiece = {
@@ -14,6 +15,7 @@ export type LocalTokenPiece = {
 }
 
 const tokenPiecePreviewLimit = 200
+const vocabCacheName = 'token-paper-vocab-v1'
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
 const byteLevelUnicodeToByte = createByteLevelDecoder()
 
@@ -32,13 +34,33 @@ const deepSeekSources = {
   }
 } as const
 
-type DeepSeekTokenizer = Exclude<LocalTokenizer, 'o200k_base'>
+type HfTokenizer = Exclude<LocalTokenizer, 'o200k_base'>
 
 let gptTokenizerPromise: Promise<import('tiktoken/lite').Tiktoken> | undefined
-const deepSeekTokenizerPromises = new Map<
-  DeepSeekTokenizer,
-  Promise<import('@huggingface/tokenizers').Tokenizer>
+const hfTokenizerPromises = new Map<
+  HfTokenizer,
+  Promise<{ instance: import('@huggingface/tokenizers').Tokenizer; source: string }>
 >()
+
+function getMirrorBases(): string[] {
+  const bases: string[] = []
+  const custom = process.env.NEXT_PUBLIC_VOCAB_MIRROR?.trim().replace(/\/$/, '')
+  if (custom) bases.push(custom)
+  bases.push('https://hf-mirror.com', 'https://huggingface.co')
+  return bases
+}
+
+function resolveHfSpec(tokenizer: HfTokenizer): { repository: string; revision: string } {
+  if (tokenizer.startsWith('hf-full:')) {
+    const [repository, revision] = tokenizer.slice(8).split('@')
+    return { repository, revision }
+  }
+  if (tokenizer.startsWith('hf:')) {
+    const [repo, revision] = tokenizer.slice(3).split('@')
+    return { repository: `deepseek-ai/${repo}`, revision }
+  }
+  return deepSeekSources[tokenizer as keyof typeof deepSeekSources]
+}
 
 async function getGptTokenizer() {
   gptTokenizerPromise ??= Promise.all([
@@ -51,41 +73,83 @@ async function getGptTokenizer() {
   return gptTokenizerPromise
 }
 
-function getDeepSeekBase(tokenizer: DeepSeekTokenizer) {
-  if (tokenizer.startsWith('hf:')) {
-    const [repo, revision] = tokenizer.slice(3).split('@')
-    return `https://huggingface.co/deepseek-ai/${repo}/resolve/${revision}`
+async function fetchVocabJsonWithCache(
+  repository: string,
+  revision: string,
+  filename: string
+): Promise<{ data: object; source: string }> {
+  const path = `${repository}/resolve/${revision}/${filename}`
+  const cacheKey = `https://cache.token-paper.internal/vocab/${path}`
+
+  if (typeof caches !== 'undefined') {
+    try {
+      const cache = await caches.open(vocabCacheName)
+      const hit = await cache.match(cacheKey)
+      if (hit) {
+        return { data: (await hit.json()) as object, source: '本地持久缓存' }
+      }
+    } catch {
+      // CacheStorage may be blocked in private browsing; fall through to network.
+    }
   }
-  const source = deepSeekSources[tokenizer as keyof typeof deepSeekSources]
-  return `https://huggingface.co/${source.repository}/resolve/${source.revision}`
+
+  let lastError: unknown
+  for (const base of getMirrorBases()) {
+    const url = `${base}/${path}`
+    try {
+      const response = await fetch(url, {
+        cache: 'force-cache',
+        signal: AbortSignal.timeout(25_000)
+      })
+      if (!response.ok) throw new Error(`词表加载失败（HTTP ${response.status}）`)
+      const text = await response.text()
+      const data = JSON.parse(text) as object
+      if (typeof caches !== 'undefined') {
+        try {
+          const cache = await caches.open(vocabCacheName)
+          await cache.put(
+            cacheKey,
+            new Response(text, {
+              headers: {
+                'content-type': 'application/json',
+                'cache-control': 'public, max-age=31536000, immutable'
+              }
+            })
+          )
+        } catch {
+          // Ignore quota or storage errors; in-memory promise cache still works.
+        }
+      }
+      const host = new URL(base).host
+      return { data, source: host }
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('词表镜像源均不可用')
 }
 
-async function getDeepSeekTokenizer(tokenizer: DeepSeekTokenizer) {
-  const existing = deepSeekTokenizerPromises.get(tokenizer)
+async function getHfTokenizer(tokenizer: HfTokenizer) {
+  const existing = hfTokenizerPromises.get(tokenizer)
   if (existing) return existing
 
-  const base = getDeepSeekBase(tokenizer)
+  const { repository, revision } = resolveHfSpec(tokenizer)
   const request = Promise.all([
     import('@huggingface/tokenizers'),
-    fetch(`${base}/tokenizer.json`).then(assertJsonResponse),
-    fetch(`${base}/tokenizer_config.json`).then(assertJsonResponse)
+    fetchVocabJsonWithCache(repository, revision, 'tokenizer.json'),
+    fetchVocabJsonWithCache(repository, revision, 'tokenizer_config.json')
   ])
-    .then(
-      ([{ Tokenizer }, tokenizerJson, tokenizerConfig]) =>
-        new Tokenizer(tokenizerJson, tokenizerConfig)
-    )
+    .then(([{ Tokenizer }, tokenizerFile, configFile]) => ({
+      instance: new Tokenizer(tokenizerFile.data, configFile.data),
+      source: tokenizerFile.source
+    }))
     .catch((error) => {
-      deepSeekTokenizerPromises.delete(tokenizer)
+      hfTokenizerPromises.delete(tokenizer)
       throw error
     })
 
-  deepSeekTokenizerPromises.set(tokenizer, request)
+  hfTokenizerPromises.set(tokenizer, request)
   return request
-}
-
-async function assertJsonResponse(response: Response) {
-  if (!response.ok) throw new Error(`词表加载失败（HTTP ${response.status}）`)
-  return response.json() as Promise<object>
 }
 
 export async function countLocalTokens(
@@ -103,10 +167,10 @@ export async function countLocalTokens(
           .slice(0, tokenPiecePreviewLimit)
           .map((id) => decodeTokenBytes(id, instance.decode_single_token_bytes(id)))
       : []
-    return { count: ids.length, ids, pieces, mode: 'local-exact' }
+    return { count: ids.length, ids, pieces, mode: 'local-exact', vocabSource: '内置 WASM' }
   }
 
-  const instance = await getDeepSeekTokenizer(tokenizer)
+  const { instance, source } = await getHfTokenizer(tokenizer)
   const encoding = instance.encode(text, { add_special_tokens: false })
   const ids = encoding.ids.map(Number)
   const pieces = options.includePieces
@@ -127,7 +191,7 @@ export async function countLocalTokens(
         }
       })
     : []
-  return { count: ids.length, ids, pieces, mode: 'local-exact' }
+  return { count: ids.length, ids, pieces, mode: 'local-exact', vocabSource: source }
 }
 
 function decodeTokenBytes(id: number, bytes: Uint8Array): LocalTokenPiece {
@@ -178,5 +242,10 @@ function inclusiveRange(start: number, end: number) {
 
 export function getTokenizerSource(tokenizer: LocalTokenizer) {
   if (tokenizer === 'o200k_base') return 'https://github.com/openai/tiktoken'
-  return `${getDeepSeekBase(tokenizer)}/tokenizer.json`
+  const { repository, revision } = resolveHfSpec(tokenizer)
+  return `https://huggingface.co/${repository}/resolve/${revision}/tokenizer.json`
+}
+
+export function getTokenizerMirrorHosts() {
+  return getMirrorBases().map((base) => new URL(base).host)
 }

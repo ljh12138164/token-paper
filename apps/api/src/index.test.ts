@@ -26,6 +26,7 @@ describe('token count API', () => {
     )
 
     expect(response.status).toBe(429)
+    expect(response.headers.get('Retry-After')).toBe('60')
   })
 
   it('rejects an unapproved origin', async () => {
@@ -62,30 +63,56 @@ describe('token count API', () => {
     })
   })
 
-  it('allows the current Gemini 3.7 Flash model', async () => {
-    const upstream = vi.fn().mockResolvedValue(Response.json({ totalTokens: 4 }))
-    vi.stubGlobal('fetch', upstream)
-    const response = await api.request(
+  it('enforces Turnstile verification when configured', async () => {
+    const turnstileEnv = {
+      ...env,
+      TURNSTILE_SECRET: 'secret-value',
+      TURNSTILE_HOSTNAMES: 'token.example.com'
+    }
+    const missing = await api.request(
       '/api/count/gemini',
       {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: 'https://token.example.com' },
         body: JSON.stringify({ provider: 'gemini', model: 'gemini-3.7-flash', text: 'hello' })
       },
-      env
+      turnstileEnv
     )
+    expect(missing.status).toBe(403)
 
-    expect(response.status).toBe(200)
-    expect(upstream).toHaveBeenCalledWith(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:countTokens',
-      expect.objectContaining({ method: 'POST' })
+    const upstream = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes('turnstile')) {
+        return Response.json({
+          success: true,
+          action: 'count_tokens',
+          hostname: 'token.example.com'
+        })
+      }
+      return Response.json({ totalTokens: 4 })
+    })
+    vi.stubGlobal('fetch', upstream)
+
+    const valid = await api.request(
+      '/api/count/gemini',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://token.example.com' },
+        body: JSON.stringify({
+          provider: 'gemini',
+          model: 'gemini-3.7-flash',
+          text: 'hello',
+          turnstileToken: 'tok-123'
+        })
+      },
+      turnstileEnv
     )
+    expect(valid.status).toBe(200)
   })
 
-  it('rejects unsupported files before calling Gemini', async () => {
+  it('rejects unsupported files and mismatched magic bytes before calling Gemini', async () => {
     const upstream = vi.fn()
     vi.stubGlobal('fetch', upstream)
-    const response = await api.request(
+    const unsupported = await api.request(
       '/api/count/gemini',
       {
         method: 'POST',
@@ -99,8 +126,53 @@ describe('token count API', () => {
       },
       env
     )
+    expect(unsupported.status).toBe(400)
 
-    expect(response.status).toBe(400)
+    const spoofed = await api.request(
+      '/api/count/gemini',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://token.example.com' },
+        body: JSON.stringify({
+          provider: 'gemini',
+          model: 'gemini-2.5-flash',
+          text: '',
+          file: { name: 'fake.pdf', mediaType: 'application/pdf', data: btoa('NOT_A_PDF') }
+        })
+      },
+      env
+    )
+    expect(spoofed.status).toBe(400)
     expect(upstream).not.toHaveBeenCalled()
+  })
+
+  it('reports 503 when Claude key is not configured and normalizes counts when configured', async () => {
+    const missing = await api.request(
+      '/api/count/claude',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://token.example.com' },
+        body: JSON.stringify({ provider: 'claude', model: 'claude-sonnet-5-6', text: 'hello' })
+      },
+      env
+    )
+    expect(missing.status).toBe(503)
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ input_tokens: 9 })))
+    const ok = await api.request(
+      '/api/count/claude',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://token.example.com' },
+        body: JSON.stringify({ provider: 'claude', model: 'claude-sonnet-5-6', text: 'hello' })
+      },
+      { ...env, ANTHROPIC_API_KEY: 'test-anthropic-key' }
+    )
+    expect(ok.status).toBe(200)
+    await expect(ok.json()).resolves.toMatchObject({
+      inputTokens: 9,
+      provider: 'claude',
+      model: 'claude-sonnet-5-6'
+    })
   })
 })

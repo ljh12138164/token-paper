@@ -11,6 +11,7 @@ import { ThemeToggle } from '@/components/theme-toggle'
 const navigation = [
   { href: '/', label: '首页' },
   { href: '/tokenizer', label: '分词计算', hoverPrefetch: true },
+  { href: '/compare', label: '对比计费', hoverPrefetch: true },
   { href: '/prompt-splitter', label: '提示词分割', hoverPrefetch: true },
   { href: '/context-window', label: '上下文窗口', hoverPrefetch: true },
   { href: '/mcp-guide', label: 'MCP' },
@@ -163,8 +164,22 @@ export function SiteFooter() {
           >
             LJH Tools
           </a>
-          
-          
+          <a
+            className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors"
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            浙ICP备2026067260号-1
+          </a>
+          <a
+            className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors"
+            href="https://beian.mps.gov.cn/#/query/webSearch?code=33010202006610"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            浙公网安备33010202006610号
+          </a>
         </div>
       </div>
     </footer>

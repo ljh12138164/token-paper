@@ -1,5 +1,7 @@
 import { pageMetadata } from '@/lib/site'
+
 export const metadata = pageMetadata('/mcp-guide')
+
 export default function Guide() {
   return (
     <main className="mx-auto max-w-3xl px-5 py-14 leading-7">
@@ -21,10 +23,13 @@ export default function Guide() {
       </pre>
       <dl className="space-y-5">
         {[
-          ['list_models', '查询现行模型 ID、窗口大小、输出额度和目录更新时间。'],
+          [
+            'list_models',
+            '查询现行模型 ID、窗口大小、输出额度（含 GPT、DeepSeek、Gemini 及已核验开源词表）和目录更新时间。'
+          ],
           [
             'count_tokens',
-            '传入 text，在服务器上按 o200k_base 计算纯文本。单次最多 32 KiB，不含消息模板、工具和附件开销。'
+            '传入 text 和可选 model，单次最多 32 KiB。缺省或 gpt-* 使用 o200k_base；deepseek-flash / deepseek-v4-pro 在 Go 服务本地运行固定版本 BPE（不调用付费 API）；gemini-* 需自建实例配置 GEMINI_API_KEY 才启用。不含消息模板、工具和附件开销。'
           ],
           [
             'context_budget',
@@ -39,7 +44,7 @@ export default function Guide() {
       </dl>
       <p className="my-6 border-l-2 border-amber-500 pl-4">
         远程计数会把文字发送到本站 Go
-        服务。服务不记录正文，也不转发到模型厂商。请勿发送密钥或隐私内容。敏感文本请用
+        服务。服务不记录正文，也不会在公共实例把文本转发给模型厂商。请勿发送密钥或隐私内容。敏感文本请用
         <a href="/tokenizer" className="underline">
           浏览器本地分词
         </a>

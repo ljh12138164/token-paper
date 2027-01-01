@@ -3,10 +3,10 @@
   "name": "Token Paper",
   "title": "Token Paper — 免费 AI 文本工具",
   "description": "免费计算 GPT、DeepSeek 与 Gemini 的输入 Token，拆分长提示词并检查上下文窗口。",
-  "googleAdsenseAccount": "",
-  "bingSiteVerification": "",
-  "baiduSiteVerification": "",
-  "baiduAnalyticsId": "",
+  "googleAdsenseAccount": "ca-pub-7441827328189379",
+  "bingSiteVerification": "1D97E9469470F8C3242E298438BF37AD",
+  "baiduSiteVerification": "codeva-0XPSnAhGCJ",
+  "baiduAnalyticsId": "a115585d006f207bafa6369f2d3c6a4c",
   "pages": [
     {
       "path": "/mcp-guide",
@@ -25,9 +25,16 @@
     {
       "path": "/tokenizer",
       "title": "免费 AI Token 计算器",
-      "description": "比较 GPT、DeepSeek 与 Gemini 的输入 Token 数、分词结果和数据处理位置。",
+      "description": "比较 GPT、DeepSeek、Qwen、GLM、Kimi、Gemini 与 Claude 的输入 Token 数、分词结果和数据处理位置。",
       "section": "工具",
       "priority": 0.9
+    },
+    {
+      "path": "/compare",
+      "title": "多模型 Token 对比与 API 费用估算",
+      "description": "同时对比 GPT-6、DeepSeek、Qwen、GLM 与 Kimi 的分词效率，并按自定义单价估算 API 调用成本。",
+      "section": "工具",
+      "priority": 0.85
     },
     {
       "path": "/prompt-splitter",

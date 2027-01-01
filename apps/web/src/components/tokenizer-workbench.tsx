@@ -14,10 +14,11 @@ import {
 } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ModelSelect } from '@/components/model-select'
+import { TurnstileWidget, turnstileSiteKey } from '@/components/turnstile-widget'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { defaultModel, type ModelId, providerLinks, useCatalog } from '@/lib/models'
-import { countRemoteTokens } from '@/lib/provider-api'
+import { countRemoteTokens, type RemoteProvider } from '@/lib/provider-api'
 import { countLocalTokens, getTokenizerSource, type LocalTokenPiece } from '@/lib/tokenizers'
 
 type Status = 'idle' | 'loading' | 'ready' | 'error'
@@ -46,6 +47,9 @@ export function TokenizerWorkbench() {
   const [file, setFile] = useState<File>()
   const [count, setCount] = useState<number>()
   const [pieces, setPieces] = useState<LocalTokenPiece[]>([])
+  const [vocabSource, setVocabSource] = useState<string>('')
+  const [turnstileToken, setTurnstileToken] = useState<string | undefined>()
+  const [turnstileReset, setTurnstileReset] = useState(0)
   const [status, setStatus] = useState<Status>('idle')
   const [error, setError] = useState('')
   const sequence = useRef(0)
@@ -58,6 +62,7 @@ export function TokenizerWorkbench() {
     setFile(undefined)
     setCount(undefined)
     setPieces([])
+    setVocabSource('')
     setError('')
     setStatus('idle')
   }, [modelId])
@@ -88,6 +93,7 @@ export function TokenizerWorkbench() {
         if (sequence.current !== request) return
         setCount(result.count)
         setPieces(result.pieces)
+        setVocabSource(result.vocabSource ?? '')
         setStatus('ready')
       } catch (cause) {
         if (sequence.current !== request) return
@@ -100,19 +106,25 @@ export function TokenizerWorkbench() {
 
   async function countOfficial() {
     if (isLocal || (!text && !file)) return
+    const remoteProvider = model.provider as RemoteProvider
     const request = ++sequence.current
     setStatus('loading')
     setError('')
     try {
-      const result = await countRemoteTokens('gemini', model.id, text, file)
+      const result = await countRemoteTokens(remoteProvider, model.id, text, file, turnstileToken)
       if (sequence.current !== request) return
       setCount(result.inputTokens)
       setPieces([])
+      setVocabSource(result.cached ? '哈希缓存命中' : `${model.providerLabel} 官方接口`)
       setStatus('ready')
     } catch (cause) {
       if (sequence.current !== request) return
-      setError(cause instanceof Error ? cause.message : 'Gemini 官方计数服务暂不可用')
+      setError(
+        cause instanceof Error ? cause.message : `${model.providerLabel} 官方计数服务暂不可用`
+      )
       setStatus('error')
+    } finally {
+      if (turnstileSiteKey) setTurnstileReset((n) => n + 1)
     }
   }
 
@@ -122,6 +134,7 @@ export function TokenizerWorkbench() {
     setFile(undefined)
     setCount(undefined)
     setPieces([])
+    setVocabSource('')
     setError('')
     setStatus('idle')
   }
@@ -131,13 +144,13 @@ export function TokenizerWorkbench() {
       ? providerLinks.gpt.href
       : model.tokenizer
         ? getTokenizerSource(model.tokenizer)
-        : providerLinks.gemini.href
+        : providerLinks[model.provider].href
   const sourceLabel =
     model.provider === 'gpt'
       ? providerLinks.gpt.label
-      : model.provider === 'deepseek'
+      : model.mode === 'local'
         ? '查看固定版本词表'
-        : providerLinks.gemini.label
+        : providerLinks[model.provider].label
 
   return (
     <section
@@ -175,7 +188,7 @@ export function TokenizerWorkbench() {
             ) : (
               <ArrowUpRight aria-hidden className="size-3.5 text-cyan-600 dark:text-cyan-400" />
             )}
-            {isLocal ? '浏览器本地 WASM' : 'Google 官方 API'}
+            {isLocal ? '浏览器本地 WASM' : `${model.providerLabel} 官方 API`}
           </Badge>
         </div>
       </div>
@@ -195,9 +208,9 @@ export function TokenizerWorkbench() {
             <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
               {isLocal
                 ? model.provider === 'gpt'
-                  ? '使用 tiktoken.js 的 o200k_base；同一编码家族的 GPT 子模型会得到相同的原始文本计数。'
-                  : '首次选择时按需拉取官方词表资源，之后在当前浏览器会话中高速复用。'
-                : '通过 Cloudflare Worker 安全转发到 Google 官方 countTokens 接口，不进行文本留存。'}
+                  ? '使用 tiktoken.js 的 o200k_base（OpenAI 官方页面已核验 GPT-6.x 映射）；同一编码家族的 GPT 子模型会得到相同的原始文本计数。'
+                  : '首次加载优先使用国内镜像（hf-mirror.com）并回退 Hugging Face，同时写入浏览器持久缓存，刷新或离线秒开。'
+                : `通过 Cloudflare Worker 安全转发到 ${model.providerLabel} 官方计数接口，不进行文本留存（已启用防刷与 SHA-256 哈希缓存）。`}
             </p>
           </div>
 
@@ -268,7 +281,11 @@ export function TokenizerWorkbench() {
                 <Button
                   size="sm"
                   onClick={countOfficial}
-                  disabled={status === 'loading' || (!text && !file)}
+                  disabled={
+                    status === 'loading' ||
+                    (!text && !file) ||
+                    Boolean(turnstileSiteKey && !turnstileToken)
+                  }
                 >
                   {status === 'loading' && (
                     <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
@@ -278,6 +295,11 @@ export function TokenizerWorkbench() {
               )}
             </div>
           </div>
+          {!isLocal && turnstileSiteKey && (
+            <div className="border-t border-slate-200 bg-slate-50/60 px-5 py-2 sm:px-7 dark:border-white/[0.08] dark:bg-[#090d16]/50">
+              <TurnstileWidget onToken={setTurnstileToken} resetSignal={turnstileReset} />
+            </div>
+          )}
         </div>
 
         {/* Right Column: Telemetry & Results */}
@@ -319,7 +341,7 @@ export function TokenizerWorkbench() {
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
               {isLocal
                 ? '原始文本精确分词，不包含聊天模板、角色消息或自动添加的特殊 Token。'
-                : '结果由 Google 官方接口直接返回；请求结构和文件内容都会计入输入。'}
+                : `结果由 ${model.providerLabel} 官方接口直接返回；请求结构和文件内容都会计入输入。`}
             </p>
 
             {error && (
@@ -335,7 +357,10 @@ export function TokenizerWorkbench() {
           <div className="border-t border-slate-200 bg-slate-50 px-6 py-4 sm:px-8 dark:border-white/[0.08] dark:bg-[#090d16]/70">
             <div className="flex items-center gap-2 text-xs text-emerald-700 font-mono dark:text-emerald-400">
               <Check aria-hidden className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>{isLocal ? '文本不离开浏览器' : '本站 Worker 不记录正文'}</span>
+              <span>
+                {isLocal ? '文本不离开浏览器' : '本站 Worker 不记录正文'}
+                {vocabSource ? ` · ${vocabSource}` : ''}
+              </span>
             </div>
             <a
               className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-700 hover:text-cyan-600 transition-colors dark:text-cyan-400 dark:hover:text-cyan-300"
@@ -366,8 +391,8 @@ export function TokenizerWorkbench() {
             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
               {!isLocal
                 ? '逐 Token 明细取决于供应商接口是否提供。'
-                : model.provider === 'deepseek'
-                  ? '优先显示 DeepSeek 解码后的文字；无法单独解码的片段会保留词表符号。'
+                : model.provider !== 'gpt'
+                  ? `优先显示 ${model.providerLabel} 解码后的文字；无法单独解码的片段会保留词表符号。`
                   : '空格显示为 ·，换行显示为 ↵，无法单独组成 UTF-8 字符的 Token 显示为字节转义。'}
             </p>
           </div>
@@ -382,7 +407,7 @@ export function TokenizerWorkbench() {
 
         {!isLocal ? (
           <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 dark:border-white/10 dark:bg-white/[0.02] dark:text-slate-400">
-            Google 官方 countTokens 接口仅返回 Token 总数，不返回逐个 Token ID 或词组。
+            {model.providerLabel} 官方计数接口仅返回 Token 总数，不返回逐个 Token ID 或词组。
           </div>
         ) : status === 'loading' ? (
           <p className="mt-5 flex items-center gap-2 text-xs text-cyan-600 font-mono dark:text-cyan-400">

@@ -20,5 +20,21 @@ describe('publication guard', () => {
     expect(() => guard(null, { ...catalog, gpt: [{ ...catalog.gpt[0], maxInput: 1100 }] })).toThrow(
       /limits/
     )
+    expect(() =>
+      guard(null, {
+        ...catalog,
+        extra: [
+          {
+            id: 'qwen-3.5',
+            provider: 'qwen',
+            label: 'Qwen 3.5',
+            repository: 'Qwen/Qwen3.5-397B-A17B',
+            revision: '8472618112abcbd45acbcdc58436aff4233c23f7',
+            contextWindow: 262144,
+            maxOutput: 65536
+          }
+        ]
+      })
+    ).not.toThrow()
   })
 })

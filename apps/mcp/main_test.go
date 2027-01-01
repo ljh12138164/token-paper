@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,7 @@ func TestService(t *testing.T) {
 	if install([]byte("{}")) == nil || active.Load() == nil {
 		t.Fatal("invalid data accepted")
 	}
+	t.Setenv("GEMINI_API_KEY", "")
 	h := handler()
 	for _, tc := range []struct {
 		body, origin string
@@ -25,6 +27,8 @@ func TestService(t *testing.T) {
 	}{
 		{`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "", 200, "context_budget"},
 		{`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"count_tokens","arguments":{"text":"你好，世界"}}}`, "", 200, `"tokens":3`},
+		{`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"count_tokens","arguments":{"text":"hi","model":"gemini-3.8-flash"}}}`, "", 200, "GEMINI_API_KEY not set"},
+		{`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"count_tokens","arguments":{"text":"hi","model":"unknown-foo"}}}`, "", 200, "unsupported model"},
 		{strings.Repeat("a", 65537), "", 413, ""},
 		{"{}", "https://invalid.example", 403, ""},
 	} {
@@ -36,6 +40,39 @@ func TestService(t *testing.T) {
 		h.ServeHTTP(w, req)
 		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
 			t.Errorf("%d %s", w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestDeepSeekParity(t *testing.T) {
+	path := os.Getenv("DEEPSEEK_TOKENIZER_JSON")
+	if path == "" {
+		t.Skip("DEEPSEEK_TOKENIZER_JSON not set")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := parseDeepSeekTokenizer(data, "DeepSeek-V4.1-Flash-1214", "1589ebaad349c28fa53ee02584ff0b48c1728522")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		text string
+		want int
+	}{
+		{"hello world", 2},
+		{"你好，世界", 3},
+		{"const 变量 = 123.4", 8},
+		{"line1\r\nline2", 6},
+		{`{"键":"值"}`, 5},
+		{"🧑‍💻", 5},
+		{"e\u0301", 2},
+		{"<｜System｜>", 1},
+	} {
+		got, err := tok.count(tc.text)
+		if err != nil || got != tc.want {
+			t.Errorf("count(%q) = %d (err=%v), want %d", tc.text, got, err, tc.want)
 		}
 	}
 }

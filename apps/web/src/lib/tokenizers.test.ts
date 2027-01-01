@@ -18,6 +18,14 @@ describe('local tokenizers', () => {
     expect(module.getTokenizerSource('deepseek-v4')).toContain(
       '60d8d70770c6776ff598c94bb586a859a38244f1'
     )
+    expect(
+      module.getTokenizerSource(
+        'hf-full:Qwen/Qwen3.5-397B-A17B@8472618112abcbd45acbcdc58436aff4233c23f7'
+      )
+    ).toBe(
+      'https://huggingface.co/Qwen/Qwen3.5-397B-A17B/resolve/8472618112abcbd45acbcdc58436aff4233c23f7/tokenizer.json'
+    )
+    expect(module.getTokenizerMirrorHosts()).toContain('hf-mirror.com')
     expect(request).not.toHaveBeenCalled()
   })
 

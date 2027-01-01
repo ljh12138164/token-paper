@@ -2,7 +2,7 @@ name: Refresh model catalog
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/catalog.yml', 'scripts/sync_models.py', 'scripts/verify-vocab.cjs']
+    paths: ['.github/workflows/catalog.yml', 'scripts/sync_models.py', 'scripts/verify-vocab.cjs', 'scripts/verify-gpt-encoding.mjs']
   schedule:
     - cron: '19 1,7,13,19 * * *'
   workflow_dispatch:
@@ -32,7 +32,14 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir apps/api test
       - run: pnpm --dir apps/web test
+      - run: node scripts/verify-gpt-encoding.mjs --check-official
       - run: python3 scripts/sync_models.py collect
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pending-review
+          path: pending-review.json
+          if-no-files-found: ignore
       - name: Publish only validated metadata
         id: publish
         env:

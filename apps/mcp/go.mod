@@ -3,13 +3,13 @@ module github.com/ljh12138164/token-paper/apps/mcp
 go 1.27.4
 
 require (
+	github.com/dlclark/regexp2/v2 v2.5.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/tiktoken-go/tokenizer v0.10.0
 	golang.org/x/time v0.15.0
 )
 
 require (
-	github.com/dlclark/regexp2/v2 v2.5.1 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect

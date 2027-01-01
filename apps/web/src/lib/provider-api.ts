@@ -1,12 +1,18 @@
-import { apiErrorSchema, type CountResponse, countResponseSchema } from '@tokenizer-tool/contracts'
+import {
+  apiErrorSchema,
+  type CountResponse,
+  countResponseSchema,
+  type Provider
+} from '@tokenizer-tool/contracts'
 
-export type RemoteProvider = 'gemini'
+export type RemoteProvider = Provider
 
 export async function countRemoteTokens(
   provider: RemoteProvider,
   model: string,
   text: string,
-  file?: File
+  file?: File,
+  turnstileToken?: string
 ): Promise<CountResponse> {
   const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL
   if (!apiBase) throw new Error('尚未配置计数服务地址')
@@ -18,7 +24,7 @@ export async function countRemoteTokens(
   const response = await fetch(`${apiBase.replace(/\/$/, '')}/api/count/${provider}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ file: encodedFile, model, provider, text })
+    body: JSON.stringify({ file: encodedFile, model, provider, text, turnstileToken })
   })
   const payload: unknown = await response.json()
 

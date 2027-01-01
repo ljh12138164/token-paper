@@ -12,7 +12,15 @@ import {
 } from '@/components/ui/select'
 import { type ModelDefinition, type ModelId, modelGroups } from '@/lib/models'
 
-const providerLabels = { gpt: 'OpenAI / GPT', deepseek: 'DeepSeek', gemini: 'Google / Gemini' }
+const providerLabels: Record<(typeof modelGroups)[number], string> = {
+  gpt: 'OpenAI / GPT',
+  deepseek: 'DeepSeek',
+  qwen: 'Qwen / 通义千问',
+  glm: 'Zhipu / GLM',
+  kimi: 'Moonshot / Kimi',
+  gemini: 'Google / Gemini',
+  claude: 'Anthropic / Claude'
+}
 
 export function ModelSelect({
   models,

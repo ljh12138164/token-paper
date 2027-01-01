@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -8,6 +9,8 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -21,17 +24,22 @@ import (
 var seed []byte
 
 type model struct {
-	ID         string `json:"id"`
-	Context    int    `json:"contextWindow"`
-	MaxInput   int    `json:"maxInput,omitempty"`
-	MaxOutput  int    `json:"maxOutput"`
-	Repository string `json:"repository,omitempty"`
-	Revision   string `json:"revision,omitempty"`
+	ID               string `json:"id"`
+	Provider         string `json:"provider,omitempty"`
+	Label            string `json:"label,omitempty"`
+	Context          int    `json:"contextWindow"`
+	MaxInput         int    `json:"maxInput,omitempty"`
+	MaxOutput        int    `json:"maxOutput"`
+	Repository       string `json:"repository,omitempty"`
+	Revision         string `json:"revision,omitempty"`
+	Encoding         string `json:"encoding,omitempty"`
+	EncodingVerified bool   `json:"encodingVerified,omitempty"`
 }
 type catalog struct {
 	GPT      []model `json:"gpt"`
 	DeepSeek []model `json:"deepseek"`
 	Gemini   []model `json:"gemini"`
+	Extra    []model `json:"extra,omitempty"`
 	Updated  string  `json:"updated"`
 }
 
@@ -42,7 +50,7 @@ func install(data []byte) error {
 	if json.Unmarshal(data, &c) != nil || len(c.GPT) == 0 || len(c.DeepSeek) != 2 || len(c.Gemini) == 0 || c.Updated == "" {
 		return errors.New("invalid catalog")
 	}
-	for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini} {
+	for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra} {
 		for _, m := range group {
 			if m.Context < 1 || m.MaxOutput < 1 || m.MaxOutput > m.Context || m.ID == "" {
 				return errors.New("invalid model")
@@ -67,11 +75,14 @@ func refresh() {
 }
 
 type countArgs struct {
-	Text string `json:"text"`
+	Text  string `json:"text"`
+	Model string `json:"model,omitempty"`
 }
 type countResult struct {
 	Tokens   int    `json:"tokens"`
 	Encoding string `json:"encoding"`
+	Model    string `json:"model,omitempty"`
+	Mode     string `json:"mode,omitempty"`
 }
 type budgetArgs struct {
 	Model   string `json:"model"`
@@ -86,7 +97,7 @@ type budgetResult struct {
 
 func budget(a budgetArgs) (budgetResult, error) {
 	c := active.Load()
-	for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini} {
+	for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra} {
 		for _, m := range group {
 			if m.ID != a.Model {
 				continue
@@ -107,8 +118,70 @@ func budget(a budgetArgs) (budgetResult, error) {
 	}
 	return budgetResult{}, errors.New("unknown model, call list_models")
 }
+
+var geminiLimiter = rate.NewLimiter(rate.Every(6*time.Second), 3)
+
+func countGeminiRemote(ctx context.Context, modelID, text string) (int, error) {
+	key := os.Getenv("GEMINI_API_KEY")
+	if key == "" {
+		return 0, errors.New("gemini remote counting is disabled on this server (GEMINI_API_KEY not set); use the web UI or a local gpt/deepseek model")
+	}
+	if !geminiLimiter.Allow() {
+		return 0, errors.New("gemini rate limit reached, retry later")
+	}
+	c := active.Load()
+	allowed := false
+	for _, m := range c.Gemini {
+		if m.ID == modelID {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return 0, errors.New("unknown or disallowed gemini model, call list_models")
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"contents": []map[string]any{
+			{"role": "user", "parts": []map[string]string{{"text": text}}},
+		},
+	})
+	endpoint := "https://generativelanguage.googleapis.com/v1beta/models/" + url.PathEscape(modelID) + ":countTokens"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("content-type", "application/json")
+	req.Header.Set("x-goog-api-key", key)
+	client := http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, errors.New("gemini upstream unavailable")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return 0, errors.New("gemini upstream returned non-200")
+	}
+	var out struct {
+		TotalTokens *int `json:"totalTokens"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out); err != nil || out.TotalTokens == nil || *out.TotalTokens < 0 {
+		return 0, errors.New("invalid gemini response")
+	}
+	return *out.TotalTokens, nil
+}
+
+func findDeepSeekModel(modelID string) (model, bool) {
+	c := active.Load()
+	for _, m := range c.DeepSeek {
+		if m.ID == modelID {
+			return m, true
+		}
+	}
+	return model{}, false
+}
+
 func handler() http.Handler {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "token-paper", Version: "1.0.0"}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "token-paper", Version: "1.1.0"}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_models", Description: "List model IDs, token limits and catalog date. No inference."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, catalog, error) {
 		return nil, *active.Load(), nil
 	})
@@ -121,9 +194,14 @@ func handler() http.Handler {
 		panic(err)
 	}
 	busy := make(chan struct{}, 1)
-	mcp.AddTool(srv, &mcp.Tool{Name: "count_tokens", Description: "Count plain text using o200k_base only, up to 32 KiB. No chat overhead. Do not send secrets."}, func(_ context.Context, _ *mcp.CallToolRequest, a countArgs) (*mcp.CallToolResult, countResult, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "count_tokens", Description: "Count plain text up to 32 KiB. Optional model: empty/gpt-* uses o200k_base, deepseek-* uses pinned DeepSeek BPE locally, gemini-* requires server GEMINI_API_KEY. Do not send secrets."}, func(ctx context.Context, _ *mcp.CallToolRequest, a countArgs) (*mcp.CallToolResult, countResult, error) {
 		if len(a.Text) > 32768 {
 			return nil, countResult{}, errors.New("text exceeds 32 KiB")
+		}
+		target := strings.TrimSpace(a.Model)
+		if strings.HasPrefix(target, "gemini-") {
+			n, e := countGeminiRemote(ctx, target, a.Text)
+			return nil, countResult{Tokens: n, Encoding: "google-countTokens", Model: target, Mode: "official-api"}, e
 		}
 		select {
 		case busy <- struct{}{}:
@@ -131,8 +209,23 @@ func handler() http.Handler {
 		default:
 			return nil, countResult{}, errors.New("busy, retry later")
 		}
+		if strings.HasPrefix(target, "deepseek-") {
+			m, ok := findDeepSeekModel(target)
+			if !ok {
+				return nil, countResult{}, errors.New("unknown deepseek model, call list_models")
+			}
+			tok, err := getDeepSeekTokenizer(m.Repository, m.Revision)
+			if err != nil {
+				return nil, countResult{}, err
+			}
+			n, err := tok.count(a.Text)
+			return nil, countResult{Tokens: n, Encoding: m.Repository, Model: m.ID, Mode: "local-exact"}, err
+		}
+		if target != "" && target != "o200k_base" && !strings.HasPrefix(target, "gpt-") {
+			return nil, countResult{}, errors.New("unsupported model for count_tokens; omit model for o200k_base or pass a gpt-*/deepseek-*/gemini-* ID")
+		}
 		n, e := codec.Count(a.Text)
-		return nil, countResult{n, "o200k_base"}, e
+		return nil, countResult{Tokens: n, Encoding: "o200k_base", Model: target, Mode: "local-exact"}, e
 	})
 	rpc := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	mux := http.NewServeMux()

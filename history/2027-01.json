@@ -1,0 +1,110 @@
+{
+  "verified": "2027-01-01",
+  "sources": [
+    "https://developers.openai.com/api/docs/models.md",
+    "https://api-docs.deepseek.com/quick_start/pricing/",
+    "https://ai.google.dev/api/models"
+  ],
+  "catalog": {
+    "gpt": [
+      {
+        "contextWindow": 1050000,
+        "maxOutput": 128000,
+        "maxInput": 922000,
+        "id": "gpt-6.3-astra"
+      },
+      {
+        "contextWindow": 1050000,
+        "maxOutput": 128000,
+        "maxInput": 922000,
+        "id": "gpt-6.2-sol"
+      },
+      {
+        "contextWindow": 1050000,
+        "maxOutput": 128000,
+        "maxInput": 922000,
+        "id": "gpt-6.1-terra"
+      },
+      {
+        "contextWindow": 1050000,
+        "maxOutput": 128000,
+        "maxInput": 922000,
+        "id": "gpt-6-luna"
+      }
+    ],
+    "deepseek": [
+      {
+        "contextWindow": 1000000,
+        "maxOutput": 384000,
+        "id": "deepseek-flash",
+        "repository": "DeepSeek-V4.1-Flash-1214",
+        "revision": "1589ebaad349c28fa53ee02584ff0b48c1728522"
+      },
+      {
+        "contextWindow": 1000000,
+        "maxOutput": 384000,
+        "id": "deepseek-v4-pro",
+        "repository": "DeepSeek-V4-Pro-0813",
+        "revision": "72e1d3230f6c080a530b0a1d46f8eb4602340597"
+      }
+    ],
+    "gemini": [
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 65536,
+        "id": "gemini-3-flash-preview"
+      },
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 65536,
+        "id": "gemini-3.1-flash-lite"
+      },
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 65536,
+        "id": "gemini-3.1-flash-lite-preview"
+      },
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 65536,
+        "id": "gemini-3.1-pro-preview"
+      },
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 65536,
+        "id": "gemini-3.5-flash-lite"
+      },
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 65536,
+        "id": "gemini-3.6-flash"
+      },
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 65536,
+        "id": "gemini-3.8-flash"
+      },
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 32768,
+        "id": "gemini-4-carbon"
+      },
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 65536,
+        "id": "gemini-4-hydrogen"
+      },
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 65536,
+        "id": "gemini-4-neon"
+      },
+      {
+        "contextWindow": 1048576,
+        "maxOutput": 65536,
+        "id": "gemini-helium"
+      }
+    ],
+    "updated": "2027-01-01T05:51:50.554Z"
+  }
+}

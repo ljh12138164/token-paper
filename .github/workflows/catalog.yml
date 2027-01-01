@@ -1,0 +1,35 @@
+name: Refresh model catalog
+on:
+  schedule:
+    - cron: '19 1,7,13,19 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: catalog
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.repository == 'ljh12138164/token-paper' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir apps/api test
+      - run: pnpm --dir apps/web test
+      - run: python3 scripts/sync_models.py collect
+      - name: Publish only validated metadata
+        env:
+          CATALOG_SYNC_KEY: ${{ secrets.CATALOG_SYNC_KEY }}
+          CATALOG_API: https://token-api.ljhboard.cn
+        run: python3 scripts/sync_models.py publish
+

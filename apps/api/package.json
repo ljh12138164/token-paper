@@ -1,0 +1,24 @@
+{
+  "name": "@tokenizer-tool/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "dev": "wrangler dev --local",
+    "test": "vitest run",
+    "typecheck": "wrangler types --env-interface CloudflareBindings --check && tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/zod-validator": "0.9.0",
+    "@tokenizer-tool/contracts": "workspace:*",
+    "hono": "4.13.5",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3",
+    "vitest": "4.1.11",
+    "wrangler": "4.125.0"
+  }
+}

@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: tiktoken
+      - dependency-name: "@huggingface/tokenizers"
+  - package-ecosystem: gomod
+    directory: /apps/mcp
+    schedule:
+      interval: weekly

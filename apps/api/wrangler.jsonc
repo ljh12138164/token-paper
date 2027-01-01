@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "tokenizer-tool-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-26",
+  "compatibility_flags": ["nodejs_compat"],
+  "secrets": {
+    "required": ["GEMINI_API_KEY", "CATALOG_SYNC_KEY"]
+  },
+  "kv_namespaces": [{ "binding": "TOKEN_PAPER_MODELS", "id": "REPLACE_WITH_KV_ID" }],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1
+  },
+  "routes": [],
+  "ratelimits": [
+    {
+      "name": "PROVIDER_RATE_LIMIT",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 20,
+        "period": 60
+      }
+    }
+  ],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://token.ljhboard.cn,http://localhost:3000,http://localhost:3210,http://127.0.0.1:3210"
+  }
+}

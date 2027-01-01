@@ -1,0 +1,61 @@
+{
+  "url": "https://token.ljhboard.cn",
+  "name": "Token Paper",
+  "title": "Token Paper — 免费 AI 文本工具",
+  "description": "免费计算 GPT、DeepSeek 与 Gemini 的输入 Token，拆分长提示词并检查上下文窗口。",
+  "googleAdsenseAccount": "",
+  "bingSiteVerification": "",
+  "baiduSiteVerification": "",
+  "baiduAnalyticsId": "",
+  "pages": [
+    {
+      "path": "/mcp-guide",
+      "title": "MCP 接入与模型目录",
+      "description": "使用 Token Paper MCP 查询模型、计算纯文本 Token 并检查输入预算。",
+      "section": "开发者",
+      "priority": 0.7
+    },
+    {
+      "path": "/",
+      "title": "Token Paper — 免费 AI 文本工具",
+      "description": "免费计算 GPT、DeepSeek 与 Gemini 的输入 Token，拆分长提示词并检查上下文窗口。",
+      "section": "工具",
+      "priority": 1
+    },
+    {
+      "path": "/tokenizer",
+      "title": "免费 AI Token 计算器",
+      "description": "比较 GPT、DeepSeek 与 Gemini 的输入 Token 数、分词结果和数据处理位置。",
+      "section": "工具",
+      "priority": 0.9
+    },
+    {
+      "path": "/prompt-splitter",
+      "title": "免费 AI 提示词分割工具",
+      "description": "按真实 Token 上限拆分长提示词，尽量保留段落和句子边界。",
+      "section": "工具",
+      "priority": 0.8
+    },
+    {
+      "path": "/context-window",
+      "title": "AI 模型上下文窗口计算器",
+      "description": "检查输入占模型上下文窗口的比例，以及可为输出保留的 Token 空间。",
+      "section": "工具",
+      "priority": 0.8
+    },
+    {
+      "path": "/about",
+      "title": "关于 Token Paper",
+      "description": "了解 Token Paper 的免费使用、本地计算和数据处理说明。",
+      "section": "信息",
+      "priority": 0.5
+    },
+    {
+      "path": "/privacy",
+      "title": "隐私说明",
+      "description": "了解 Token Paper 如何处理文本、文件、第三方模型请求、统计和广告数据。",
+      "section": "信息",
+      "priority": 0.4
+    }
+  ]
+}

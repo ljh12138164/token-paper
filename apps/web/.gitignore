@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+dist
+coverage
+.turbo
+.wrangler
+.dev.vars
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.production
+*.tsbuildinfo
+*.cpuprofile

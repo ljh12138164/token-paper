@@ -825,7 +825,12 @@ export function CompareTool() {
                       setResults({})
                     }}
                     onKeyDown={(e) => {
-                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !running && selectedModels.length) {
+                      if (
+                        (e.ctrlKey || e.metaKey) &&
+                        e.key === 'Enter' &&
+                        !running &&
+                        selectedModels.length
+                      ) {
                         e.preventDefault()
                         void runCompare()
                       }

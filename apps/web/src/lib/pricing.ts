@@ -24,7 +24,7 @@ export type ModelPricingRecord = {
   tiers: PricingTier[]
 }
 
-export const PRICING_CATALOG_VERSION = '2027-01-02-v1'
+export const PRICING_CATALOG_VERSION = '2027-01-02-v2'
 
 export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
   'gpt-6.3-astra': {
@@ -188,6 +188,264 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
         inputRate: '1.32',
         cacheReadRate: '0.044',
         outputRate: '3.96'
+      }
+    ]
+  },
+  'claude-opus-5-6': {
+    provider: 'claude',
+    modelId: 'claude-opus-5-6',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://docs.anthropic.com/en/docs/about-claude/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: 'Anthropic 官方价；Prompt Cache 5m 写入 1.25x，Batch API 5 折',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: null,
+        label: '标准价',
+        inputRate: '4',
+        cacheReadRate: '0.2',
+        outputRate: '20'
+      }
+    ]
+  },
+  'claude-sonnet-5-6': {
+    provider: 'claude',
+    modelId: 'claude-sonnet-5-6',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://docs.anthropic.com/en/docs/about-claude/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: 'Anthropic 官方价；Prompt Cache 5m 写入 1.25x，Batch API 5 折',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: null,
+        label: '标准价',
+        inputRate: '2',
+        cacheReadRate: '0.1',
+        outputRate: '10'
+      }
+    ]
+  },
+  'claude-haiku-5-5': {
+    provider: 'claude',
+    modelId: 'claude-haiku-5-5',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://docs.anthropic.com/en/docs/about-claude/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: '单次输入 > 100K Token 时切换至长上下文档位',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: 100_000,
+        label: '短上下文 (≤100K)',
+        inputRate: '0.1',
+        cacheReadRate: '0.01',
+        outputRate: '0.5'
+      },
+      {
+        minInputTokens: 100_001,
+        maxInputTokens: null,
+        label: '长上下文 (>100K)',
+        inputRate: '0.5',
+        cacheReadRate: '0.05',
+        outputRate: '2.5'
+      }
+    ]
+  },
+  'gemini-4-carbon': {
+    provider: 'gemini',
+    modelId: 'gemini-4-carbon',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: 'Google Gemini 官方付费档；思考/Reasoning Token 按输出价计费，Batch 5 折',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: null,
+        label: '标准价',
+        inputRate: '4',
+        cacheReadRate: '0.2',
+        outputRate: '20'
+      }
+    ]
+  },
+  'gemini-4-neon': {
+    provider: 'gemini',
+    modelId: 'gemini-4-neon',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: 'Google Gemini 官方付费档；思考/Reasoning Token 按输出价计费',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: null,
+        label: '标准价',
+        inputRate: '3',
+        cacheReadRate: '0.15',
+        outputRate: '15'
+      }
+    ]
+  },
+  'gemini-4-hydrogen': {
+    provider: 'gemini',
+    modelId: 'gemini-4-hydrogen',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: 'Google Gemini 4 Flash 档位；思考 Token 按输出价计费',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: null,
+        label: '标准价',
+        inputRate: '1.5',
+        cacheReadRate: '0.075',
+        outputRate: '7.5'
+      }
+    ]
+  },
+  'gemini-3.8-flash': {
+    provider: 'gemini',
+    modelId: 'gemini-3.8-flash',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: 'Google Gemini 3.8 Flash 标准付费档',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: null,
+        label: '标准价',
+        inputRate: '1.5',
+        cacheReadRate: '0.075',
+        outputRate: '7.5'
+      }
+    ]
+  },
+  'gemini-3.6-flash': {
+    provider: 'gemini',
+    modelId: 'gemini-3.6-flash',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: 'Google Gemini 3.6 Flash 标准付费档',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: null,
+        label: '标准价',
+        inputRate: '1.5',
+        cacheReadRate: '0.075',
+        outputRate: '7.5'
+      }
+    ]
+  },
+  'gemini-3.1-pro-preview': {
+    provider: 'gemini',
+    modelId: 'gemini-3.1-pro-preview',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: '单次输入 > 200K Token 时切换至长上下文高价档',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: 200_000,
+        label: '短上下文 (≤200K)',
+        inputRate: '2',
+        cacheReadRate: '0.2',
+        outputRate: '12'
+      },
+      {
+        minInputTokens: 200_001,
+        maxInputTokens: null,
+        label: '长上下文 (>200K)',
+        inputRate: '4',
+        cacheReadRate: '0.4',
+        outputRate: '18'
+      }
+    ]
+  },
+  'gemini-3.5-flash-lite': {
+    provider: 'gemini',
+    modelId: 'gemini-3.5-flash-lite',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: 'Google Gemini 3.5 Flash-Lite 轻量高性价比档',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: null,
+        label: '标准价',
+        inputRate: '0.3',
+        cacheReadRate: '0.03',
+        outputRate: '2.5'
+      }
+    ]
+  },
+  'gemini-3.1-flash-lite': {
+    provider: 'gemini',
+    modelId: 'gemini-3.1-flash-lite',
+    currency: 'USD',
+    unit: '1M_TOKENS',
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
+    verified: true,
+    pricingVersion: PRICING_CATALOG_VERSION,
+    note: 'Google Gemini 3.1 Flash-Lite 轻量高性价比档',
+    tiers: [
+      {
+        minInputTokens: 0,
+        maxInputTokens: null,
+        label: '标准价',
+        inputRate: '0.25',
+        cacheReadRate: '0.025',
+        outputRate: '1.5'
       }
     ]
   },
@@ -565,4 +823,176 @@ export function readNumericSnapshot(params: URLSearchParams, models: string[]) {
     }
   })
   return { manual: count('i'), counts, overrides }
+}
+
+export type AgentWorkloadInput = {
+  /** Static system prompt + tool schema tokens resent on every turn. */
+  systemAndToolsTokens: number
+  /** New user message tokens added per turn. */
+  userTurnTokens: number
+  /** Tool call results / retrieved context added per turn after turn 1. */
+  toolResultGrowthPerTurn: number
+  /** Visible assistant output tokens per turn (carried into subsequent turns). */
+  visibleOutputTokens: number
+  /** Reasoning/thinking token multiplier relative to visible output (billed as output, NOT carried into history). */
+  reasoningMultiplier: number
+  /** Number of turns in one Agent session (1..50). */
+  turns: number
+  /** Whether prompt caching is active across turns 2..T. */
+  promptCacheEnabled: boolean
+  /** Fraction of repeatable prefix hitting cache on turns 2..T (0..1). */
+  cacheHitRatio: number
+  /** Number of Agent sessions to aggregate (default 1000). */
+  runsCount?: number
+  contextWindow?: number
+  maxOutput?: number
+}
+
+export type AgentSessionResult = {
+  valid: boolean
+  overflow: boolean
+  error?: string
+  peakTurnInputTokens: number
+  perTurnBillableOutputTokens: number
+  totalUncachedInputTokens: number
+  totalCachedReadTokens: number
+  totalVisibleOutputTokens: number
+  totalReasoningOutputTokens: number
+  singleRunUsd: number | null
+  singleRunNoCacheUsd: number | null
+  batchRunsUsd: number | null
+  runsCount: number
+  cacheSavingsUsd: number | null
+  cacheSavingsPct: number | null
+  reasoningSharePct: number | null
+}
+
+export function calculateAgentSessionBill(
+  record: ModelPricingRecord,
+  input: AgentWorkloadInput
+): AgentSessionResult {
+  const runsCount = input.runsCount ?? 1000
+  const empty: AgentSessionResult = {
+    valid: false,
+    overflow: false,
+    peakTurnInputTokens: 0,
+    perTurnBillableOutputTokens: 0,
+    totalUncachedInputTokens: 0,
+    totalCachedReadTokens: 0,
+    totalVisibleOutputTokens: 0,
+    totalReasoningOutputTokens: 0,
+    singleRunUsd: null,
+    singleRunNoCacheUsd: null,
+    batchRunsUsd: null,
+    runsCount,
+    cacheSavingsUsd: null,
+    cacheSavingsPct: null,
+    reasoningSharePct: null
+  }
+
+  const turns = Math.floor(input.turns)
+  if (
+    !isNonNegativeSafeInt(input.systemAndToolsTokens) ||
+    !isNonNegativeSafeInt(input.userTurnTokens) ||
+    !isNonNegativeSafeInt(input.toolResultGrowthPerTurn) ||
+    !isNonNegativeSafeInt(input.visibleOutputTokens) ||
+    !Number.isFinite(input.reasoningMultiplier) ||
+    input.reasoningMultiplier < 0 ||
+    turns < 1 ||
+    turns > 50 ||
+    !isNonNegativeSafeInt(runsCount)
+  ) {
+    return { ...empty, error: 'Agent 参数无效（轮数 1–50，Token 数为非负整数）' }
+  }
+
+  const hitRatio = Math.min(1, Math.max(0, Number.isFinite(input.cacheHitRatio) ? input.cacheHitRatio : 0))
+  const reasoningPerTurn = Math.round(input.visibleOutputTokens * input.reasoningMultiplier)
+  const billableOutputPerTurn = input.visibleOutputTokens + reasoningPerTurn
+  const cacheWriteMult = record.provider === 'claude' && input.promptCacheEnabled ? 1.25 : 1.0
+
+  let historyTokens = 0
+  let totalUncached = 0
+  let totalCached = 0
+  let totalVisibleOut = 0
+  let totalReasoningOut = 0
+  let peakInput = 0
+  let singleRunWithCache = 0
+  let singleRunNoCache = 0
+  let totalReasoningCost = 0
+  let missingAny = false
+
+  for (let t = 1; t <= turns; t++) {
+    const turnInput = input.systemAndToolsTokens + historyTokens + input.userTurnTokens
+    if (turnInput > peakInput) peakInput = turnInput
+
+    const repeatablePrefix = t === 1 ? 0 : input.systemAndToolsTokens + historyTokens
+    const cachedRead = input.promptCacheEnabled ? Math.round(repeatablePrefix * hitRatio) : 0
+    const uncached = turnInput - cachedRead
+
+    totalUncached += uncached
+    totalCached += cachedRead
+    totalVisibleOut += input.visibleOutputTokens
+    totalReasoningOut += reasoningPerTurn
+
+    const tier = selectPricingTier(record, turnInput)
+    const inRate = parseNonNegativeRate(tier.inputRate)
+    const caRate = parseNonNegativeRate(tier.cacheReadRate)
+    const outRate = parseNonNegativeRate(tier.outputRate)
+
+    if (inRate === null || outRate === null || (cachedRead > 0 && caRate === null)) {
+      missingAny = true
+    } else {
+      const writeMult = t === 1 ? cacheWriteMult : 1.0
+      const turnInCost = (uncached / 1e6) * inRate * writeMult + (cachedRead / 1e6) * (caRate ?? inRate)
+      const turnNoCacheInCost = (turnInput / 1e6) * inRate
+      const turnOutCost = (billableOutputPerTurn / 1e6) * outRate
+      singleRunWithCache += turnInCost + turnOutCost
+      singleRunNoCache += turnNoCacheInCost + turnOutCost
+      totalReasoningCost += (reasoningPerTurn / 1e6) * outRate
+    }
+
+    // Reasoning tokens are billed as output but NOT carried into subsequent turns' prompt history.
+    historyTokens += input.userTurnTokens + input.visibleOutputTokens + input.toolResultGrowthPerTurn
+  }
+
+  const overflow =
+    (input.maxOutput !== undefined && billableOutputPerTurn > input.maxOutput) ||
+    (input.contextWindow !== undefined && peakInput + billableOutputPerTurn > input.contextWindow)
+
+  if (missingAny) {
+    return {
+      ...empty,
+      valid: true,
+      overflow,
+      peakTurnInputTokens: peakInput,
+      perTurnBillableOutputTokens: billableOutputPerTurn,
+      totalUncachedInputTokens: totalUncached,
+      totalCachedReadTokens: totalCached,
+      totalVisibleOutputTokens: totalVisibleOut,
+      totalReasoningOutputTokens: totalReasoningOut
+    }
+  }
+
+  const savingsUsd = Math.max(0, singleRunNoCache - singleRunWithCache)
+  const savingsPct = singleRunNoCache > 0 ? Math.round((savingsUsd / singleRunNoCache) * 1000) / 10 : 0
+  const reasoningSharePct =
+    singleRunWithCache > 0 ? Math.round((totalReasoningCost / singleRunWithCache) * 1000) / 10 : 0
+
+  return {
+    valid: true,
+    overflow,
+    peakTurnInputTokens: peakInput,
+    perTurnBillableOutputTokens: billableOutputPerTurn,
+    totalUncachedInputTokens: totalUncached,
+    totalCachedReadTokens: totalCached,
+    totalVisibleOutputTokens: totalVisibleOut,
+    totalReasoningOutputTokens: totalReasoningOut,
+    singleRunUsd: singleRunWithCache,
+    singleRunNoCacheUsd: singleRunNoCache,
+    batchRunsUsd: singleRunWithCache * runsCount,
+    runsCount,
+    cacheSavingsUsd: savingsUsd,
+    cacheSavingsPct: savingsPct,
+    reasoningSharePct
+  }
 }

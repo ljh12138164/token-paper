@@ -15,6 +15,7 @@ export const geminiModelIds = [
 export const claudeModelIds = [
   'claude-opus-5-6',
   'claude-sonnet-5-6',
+  'claude-haiku-5-5',
   'claude-opus-4-6',
   'claude-sonnet-4-6'
 ] as const

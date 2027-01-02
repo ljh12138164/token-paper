@@ -213,7 +213,7 @@ type rateTier struct {
 	input, cache, output float64
 }
 
-const pricingCatalogVersion = "2027-01-02-v1"
+const pricingCatalogVersion = "2027-01-02-v2"
 
 var verifiedPrices = map[string]struct {
 	note  string
@@ -254,6 +254,56 @@ var verifiedPrices = map[string]struct {
 	"deepseek-v4-pro": {
 		note: "DeepSeek-V4-Pro-0813 peak rate; off-peak/weekends/CN holidays are 50% off",
 		tiers: []rateTier{{0, "standard (peak)", 1.32, 0.044, 3.96}},
+	},
+	"claude-opus-5-6": {
+		note: "Anthropic official pricing; 5m cache write 1.25x, Batch API 50% off",
+		tiers: []rateTier{{0, "standard", 4, 0.2, 20}},
+	},
+	"claude-sonnet-5-6": {
+		note: "Anthropic official pricing; 5m cache write 1.25x, Batch API 50% off",
+		tiers: []rateTier{{0, "standard", 2, 0.1, 10}},
+	},
+	"claude-haiku-5-5": {
+		note: "Anthropic official pricing; >100K input switches to long-context tier",
+		tiers: []rateTier{
+			{100000, "short (<=100K)", 0.1, 0.01, 0.5},
+			{0, "long (>100K)", 0.5, 0.05, 2.5},
+		},
+	},
+	"gemini-4-carbon": {
+		note: "Google Gemini official paid tier; thinking tokens bill as output",
+		tiers: []rateTier{{0, "standard", 4, 0.2, 20}},
+	},
+	"gemini-4-neon": {
+		note: "Google Gemini official paid tier; thinking tokens bill as output",
+		tiers: []rateTier{{0, "standard", 3, 0.15, 15}},
+	},
+	"gemini-4-hydrogen": {
+		note: "Google Gemini 4 Flash tier; thinking tokens bill as output",
+		tiers: []rateTier{{0, "standard", 1.5, 0.075, 7.5}},
+	},
+	"gemini-3.8-flash": {
+		note: "Google Gemini 3.8 Flash standard paid tier",
+		tiers: []rateTier{{0, "standard", 1.5, 0.075, 7.5}},
+	},
+	"gemini-3.6-flash": {
+		note: "Google Gemini 3.6 Flash standard paid tier",
+		tiers: []rateTier{{0, "standard", 1.5, 0.075, 7.5}},
+	},
+	"gemini-3.1-pro-preview": {
+		note: "Google Gemini 3.1 Pro; >200K input switches to long-context tier",
+		tiers: []rateTier{
+			{200000, "short (<=200K)", 2, 0.2, 12},
+			{0, "long (>200K)", 4, 0.4, 18},
+		},
+	},
+	"gemini-3.5-flash-lite": {
+		note: "Google Gemini 3.5 Flash-Lite standard paid tier",
+		tiers: []rateTier{{0, "standard", 0.3, 0.03, 2.5}},
+	},
+	"gemini-3.1-flash-lite": {
+		note: "Google Gemini 3.1 Flash-Lite standard paid tier",
+		tiers: []rateTier{{0, "standard", 0.25, 0.025, 1.5}},
 	},
 }
 
@@ -375,7 +425,7 @@ func handler() http.Handler {
 		r, e := budget(a)
 		return nil, r, e
 	})
-	mcp.AddTool(srv, &mcp.Tool{Name: "estimate_cost", Description: "Estimate per-request and period USD API cost using verified official pricing (2027-01-02-v1) or optional custom overrides. Unknown prices return null instead of $0."}, func(_ context.Context, _ *mcp.CallToolRequest, a costArgs) (*mcp.CallToolResult, costResult, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "estimate_cost", Description: "Estimate per-request and period USD API cost using verified official pricing (2027-01-02-v2: GPT-6, Claude 5.6/5.5, Gemini 4/3.x, DeepSeek V4) or optional custom overrides. Unknown prices return null instead of $0."}, func(_ context.Context, _ *mcp.CallToolRequest, a costArgs) (*mcp.CallToolResult, costResult, error) {
 		r, e := estimateCost(a)
 		return nil, r, e
 	})

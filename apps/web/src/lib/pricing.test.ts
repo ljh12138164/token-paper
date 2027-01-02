@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildNumericShareParams,
+  calculateAgentSessionBill,
   calculateApiBill,
   type ModelPricingRecord,
   PRICING_CATALOG_VERSION,
@@ -246,4 +247,85 @@ it('round-trips zero manual input, per-model counts and custom prices without pr
   expect(
     readNumericSnapshot(new URLSearchParams('i=-1&q0=Infinity&r0inputRate=abc'), ['a']).counts
   ).toEqual({})
+})
+
+describe('v2 verified Claude/Gemini pricing & Agent multi-turn simulator', () => {
+  it('includes verified official pricing for Claude 5.x and Gemini 3.x/4.x models', () => {
+    for (const id of [
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
+      'claude-haiku-5-5',
+      'gemini-4-carbon',
+      'gemini-4-neon',
+      'gemini-4-hydrogen',
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3.1-pro-preview',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite'
+    ]) {
+      const rec = VERSIONED_PRICE_TABLE[id]
+      expect(rec).toBeDefined()
+      expect(rec.verified).toBe(true)
+      expect(rec.verifiedAt).toBe('2027-01-02')
+    }
+
+    const haikuShort = calculateApiBill(VERSIONED_PRICE_TABLE['claude-haiku-5-5'], {
+      totalInputTokens: 100_000,
+      cachedReadTokens: 0,
+      outputTokens: 1_000,
+      requestsPerDay: 1,
+      days: 1
+    })
+    const haikuLong = calculateApiBill(VERSIONED_PRICE_TABLE['claude-haiku-5-5'], {
+      totalInputTokens: 100_001,
+      cachedReadTokens: 0,
+      outputTokens: 1_000,
+      requestsPerDay: 1,
+      days: 1
+    })
+    expect(haikuShort.tierLabel).toContain('100K')
+    expect(haikuLong.tierLabel).toContain('100K')
+    expect(haikuLong.perRequest.total!).toBeGreaterThan(haikuShort.perRequest.total! * 4)
+  })
+
+  it('simulates multi-turn Agent sessions with prompt cache savings and reasoning cost share', () => {
+    const sim = calculateAgentSessionBill(VERSIONED_PRICE_TABLE['gpt-6.2-sol'], {
+      turns: 10,
+      systemAndToolsTokens: 4500,
+      userTurnTokens: 800,
+      toolResultGrowthPerTurn: 1800,
+      visibleOutputTokens: 600,
+      reasoningMultiplier: 1.5,
+      promptCacheEnabled: true,
+      cacheHitRatio: 0.85,
+      runsCount: 1000,
+      contextWindow: 1_000_000,
+      maxOutput: 128_000
+    })
+    expect(sim.valid).toBe(true)
+    expect(sim.overflow).toBe(false)
+    expect(sim.singleRunUsd).not.toBeNull()
+    expect(sim.singleRunNoCacheUsd).not.toBeNull()
+    expect(sim.singleRunUsd!).toBeLessThan(sim.singleRunNoCacheUsd!)
+    expect(sim.cacheSavingsPct!).toBeGreaterThan(20)
+    expect(sim.reasoningSharePct!).toBeGreaterThan(0)
+    expect(sim.batchRunsUsd).toBeCloseTo(sim.singleRunUsd! * 1000, 6)
+  })
+
+  it('flags context window overflow cleanly without returning invalid', () => {
+    const sim = calculateAgentSessionBill(VERSIONED_PRICE_TABLE['gpt-6.2-sol'], {
+      turns: 5,
+      systemAndToolsTokens: 10_000,
+      userTurnTokens: 1_000,
+      toolResultGrowthPerTurn: 5_000,
+      visibleOutputTokens: 1_000,
+      reasoningMultiplier: 0,
+      promptCacheEnabled: false,
+      cacheHitRatio: 0,
+      contextWindow: 20_000
+    })
+    expect(sim.valid).toBe(true)
+    expect(sim.overflow).toBe(true)
+  })
 })

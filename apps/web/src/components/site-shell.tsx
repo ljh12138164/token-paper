@@ -12,6 +12,7 @@ const navigation = [
   { href: '/', label: '首页' },
   { href: '/tokenizer', label: '分词计算', hoverPrefetch: true },
   { href: '/compare', label: '对比计费', hoverPrefetch: true },
+  { href: '/models', label: '模型目录' },
   { href: '/prompt-splitter', label: '提示词分割', hoverPrefetch: true },
   { href: '/context-window', label: '上下文窗口', hoverPrefetch: true },
   { href: '/mcp-guide', label: 'MCP' },

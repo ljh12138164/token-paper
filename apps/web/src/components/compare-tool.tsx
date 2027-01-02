@@ -2,7 +2,7 @@
 
 import { Check, Link2, LoaderCircle, Play, RotateCcw, Sparkles } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { type ModelDefinition, useCatalog } from '@/lib/models'
 import {
@@ -111,6 +111,73 @@ type RowState = {
 
 type InputMode = 'text' | 'manual' | 'agent'
 
+function NumericInput({
+  id,
+  value,
+  min = 0,
+  max,
+  step,
+  integer = false,
+  disabled = false,
+  className,
+  onCommit
+}: {
+  id: string
+  value: number
+  min?: number
+  max?: number
+  step?: number
+  integer?: boolean
+  disabled?: boolean
+  className: string
+  onCommit: (next: number) => void
+}) {
+  const [draft, setDraft] = useState(String(value))
+  const [focused, setFocused] = useState(false)
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value))
+  }, [value, focused])
+
+  const clamp = (n: number) => {
+    let v = integer ? Math.floor(n) : n
+    if (v < min) v = min
+    if (max !== undefined && v > max) v = max
+    return v
+  }
+
+  return (
+    <input
+      id={id}
+      name={id}
+      type="number"
+      inputMode={integer ? 'numeric' : 'decimal'}
+      min={min}
+      max={max}
+      step={step}
+      disabled={disabled}
+      autoComplete="off"
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const raw = e.target.value
+        setDraft(raw)
+        if (raw.trim() === '') return
+        const parsed = Number(raw)
+        if (Number.isFinite(parsed)) onCommit(clamp(parsed))
+      }}
+      onBlur={() => {
+        setFocused(false)
+        const parsed = Number(draft)
+        const next = draft.trim() !== '' && Number.isFinite(parsed) ? clamp(parsed) : clamp(min)
+        onCommit(next)
+        setDraft(String(next))
+      }}
+      className={className}
+    />
+  )
+}
+
 export function CompareTool() {
   const { models } = useCatalog('gpt-6.2-sol')
 
@@ -130,13 +197,19 @@ export function CompareTool() {
   const [results, setResults] = useState<Record<string, RowState>>({})
   const [running, setRunning] = useState(false)
   const [copiedShare, setCopiedShare] = useState(false)
+  const [shareMsg, setShareMsg] = useState('')
   const [versionNotice, setVersionNotice] = useState('')
   const [activePresetId, setActivePresetId] = useState<string>('coding-agent')
   const [agentConfig, setAgentConfig] = useState<AgentWorkloadInput>(AGENT_PRESETS[0].config)
+  const modeTabRefs = useRef<Partial<Record<InputMode, HTMLButtonElement | null>>>({})
+  const hydratedRef = useRef(false)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    if (!params.toString()) return
+    if (!params.toString()) {
+      hydratedRef.current = true
+      return
+    }
     const v = params.get('v')
     if (v && v !== PRICING_CATALOG_VERSION) {
       setVersionNotice(`分享链接使用旧价表 ${v}，已按当前 ${PRICING_CATALOG_VERSION} 重算`)
@@ -144,6 +217,44 @@ export function CompareTool() {
     const modeParam = params.get('mode')
     if (modeParam === 'agent') {
       setInputMode('agent')
+      const parseNum = (key: string, minVal: number, maxVal?: number, isInt?: boolean) => {
+        const raw = params.get(key)
+        if (raw === null) return undefined
+        const num = Number(raw)
+        if (!Number.isFinite(num)) return undefined
+        let clamped = isInt ? Math.floor(num) : num
+        if (clamped < minVal) clamped = minVal
+        if (maxVal !== undefined && clamped > maxVal) clamped = maxVal
+        return clamped
+      }
+      const presetParam = params.get('ap')
+      const matchedPreset = presetParam
+        ? AGENT_PRESETS.find((p) => p.id === presetParam)
+        : undefined
+      const baseCfg = matchedPreset ? matchedPreset.config : AGENT_PRESETS[0].config
+      const at = parseNum('at', 1, 50, true)
+      const asTok = parseNum('as', 0, undefined, true)
+      const au = parseNum('au', 0, undefined, true)
+      const ag = parseNum('ag', 0, undefined, true)
+      const ao = parseNum('ao', 0, undefined, true)
+      const ar = parseNum('ar', 0, 10, false)
+      const ac = params.get('ac')
+      const ah = parseNum('ah', 0, 1, false)
+      const an = parseNum('an', 1, undefined, true)
+      setActivePresetId(presetParam || 'custom')
+      setAgentConfig({
+        turns: at ?? baseCfg.turns,
+        systemAndToolsTokens: asTok ?? baseCfg.systemAndToolsTokens,
+        userTurnTokens: au ?? baseCfg.userTurnTokens,
+        toolResultGrowthPerTurn: ag ?? baseCfg.toolResultGrowthPerTurn,
+        visibleOutputTokens: ao ?? baseCfg.visibleOutputTokens,
+        reasoningMultiplier: ar ?? baseCfg.reasoningMultiplier,
+        promptCacheEnabled: ac === null ? baseCfg.promptCacheEnabled : ac !== '0',
+        cacheHitRatio: ah ?? baseCfg.cacheHitRatio,
+        runsCount: an ?? baseCfg.runsCount
+      })
+    } else if (modeParam === 'manual') {
+      setInputMode('manual')
     }
     const m = params.get('m')
     const list = m
@@ -188,7 +299,23 @@ export function CompareTool() {
     if (cur === 'USD' || cur === 'CNY') setCurrency(cur)
     const fx = Number(params.get('fx'))
     if (Number.isFinite(fx) && fx > 0) setFxRate(fx)
+    hydratedRef.current = true
   }, [])
+
+  useEffect(() => {
+    if (!hydratedRef.current) return
+    const params = new URLSearchParams(window.location.search)
+    if (inputMode === 'text') {
+      params.delete('mode')
+    } else {
+      params.set('mode', inputMode)
+    }
+    const qs = params.toString()
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname
+    if (nextUrl !== window.location.pathname + window.location.search) {
+      window.history.replaceState({}, '', nextUrl)
+    }
+  }, [inputMode])
 
   const selectedModels = useMemo(
     () =>
@@ -260,33 +387,51 @@ export function CompareTool() {
   }
 
   async function copyShareLink() {
+    let url = ''
     if (inputMode === 'agent') {
-      const params = new URLSearchParams({ mode: 'agent', cur: currency, fx: String(fxRate) })
-      const url = `${window.location.origin}${window.location.pathname}?${params.toString()}`
+      const params = new URLSearchParams({
+        v: PRICING_CATALOG_VERSION,
+        mode: 'agent',
+        ap: activePresetId,
+        at: String(agentConfig.turns),
+        as: String(agentConfig.systemAndToolsTokens),
+        au: String(agentConfig.userTurnTokens),
+        ag: String(agentConfig.toolResultGrowthPerTurn),
+        ao: String(agentConfig.visibleOutputTokens),
+        ar: String(agentConfig.reasoningMultiplier),
+        ac: agentConfig.promptCacheEnabled ? '1' : '0',
+        ah: String(agentConfig.cacheHitRatio),
+        an: String(agentConfig.runsCount ?? 1000),
+        cur: currency,
+        fx: String(fxRate)
+      })
+      url = `${window.location.origin}${window.location.pathname}?${params.toString()}`
+    } else {
+      const params = buildNumericShareParams({
+        models: selectedModels.map((model) => model.id),
+        counts: Object.fromEntries(
+          selectedModels.map((model) => [model.id, results[model.id]?.count])
+        ),
+        overrides,
+        inputMode,
+        manualInput,
+        cacheTokens,
+        outputTokens,
+        requestsPerDay,
+        days,
+        currency,
+        fxRate
+      })
+      url = `${window.location.origin}${window.location.pathname}?${params.toString()}`
+    }
+    try {
       await navigator.clipboard.writeText(url)
       setCopiedShare(true)
+      setShareMsg('已复制完整配置分享链接')
       window.setTimeout(() => setCopiedShare(false), 1_600)
-      return
+    } catch {
+      setShareMsg('剪贴板复制失败，请检查浏览器权限')
     }
-    const params = buildNumericShareParams({
-      models: selectedModels.map((model) => model.id),
-      counts: Object.fromEntries(
-        selectedModels.map((model) => [model.id, results[model.id]?.count])
-      ),
-      overrides,
-      inputMode,
-      manualInput,
-      cacheTokens,
-      outputTokens,
-      requestsPerDay,
-      days,
-      currency,
-      fxRate
-    })
-    const url = `${window.location.origin}${window.location.pathname}?${params.toString()}`
-    await navigator.clipboard.writeText(url)
-    setCopiedShare(true)
-    window.setTimeout(() => setCopiedShare(false), 1_600)
   }
 
   const readyCounts = selectedModels
@@ -339,11 +484,15 @@ export function CompareTool() {
         </p>
       )}
 
+      <span className="sr-only" role="status" aria-live="polite">
+        {shareMsg}
+      </span>
+
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7 dark:border-white/10 dark:bg-[#0c101a]/95">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div
             className="flex flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-1 dark:border-white/10 dark:bg-[#070a12]"
-            role="group"
+            role="tablist"
             aria-label="输入方式"
           >
             {(
@@ -352,12 +501,30 @@ export function CompareTool() {
                 ['manual', '按用量直接模拟账单'],
                 ['agent', 'Agent 多轮与推理模拟器']
               ] as const
-            ).map(([mode, label]) => (
+            ).map(([mode, label], idx, list) => (
               <button
                 key={mode}
+                ref={(el) => {
+                  modeTabRefs.current[mode] = el
+                }}
                 type="button"
-                aria-pressed={inputMode === mode}
+                role="tab"
+                aria-selected={inputMode === mode}
+                tabIndex={inputMode === mode ? 0 : -1}
                 onClick={() => setInputMode(mode)}
+                onKeyDown={(e) => {
+                  let nextIdx = -1
+                  if (e.key === 'ArrowRight') nextIdx = (idx + 1) % list.length
+                  else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + list.length) % list.length
+                  else if (e.key === 'Home') nextIdx = 0
+                  else if (e.key === 'End') nextIdx = list.length - 1
+                  if (nextIdx >= 0) {
+                    e.preventDefault()
+                    const nextMode = list[nextIdx][0]
+                    setInputMode(nextMode)
+                    modeTabRefs.current[nextMode]?.focus()
+                  }
+                }}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   inputMode === mode
                     ? 'bg-white text-cyan-700 shadow-sm dark:bg-cyan-500/15 dark:text-cyan-300'
@@ -409,6 +576,7 @@ export function CompareTool() {
                 <button
                   key={preset.id}
                   type="button"
+                  aria-pressed={activePresetId === preset.id}
                   onClick={() => {
                     setActivePresetId(preset.id)
                     setAgentConfig(preset.config)
@@ -433,20 +601,17 @@ export function CompareTool() {
                 >
                   单次任务轮数 (1–50)
                 </label>
-                <input
+                <NumericInput
                   id="agent-turns"
-                  type="number"
                   min={1}
                   max={50}
+                  integer
                   value={agentConfig.turns}
-                  onChange={(e) => {
+                  onCommit={(turns) => {
                     setActivePresetId('custom')
-                    setAgentConfig((prev) => ({
-                      ...prev,
-                      turns: Math.min(50, Math.max(1, Math.floor(Number(e.target.value) || 1)))
-                    }))
+                    setAgentConfig((prev) => ({ ...prev, turns }))
                   }}
-                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                 />
               </div>
               <div>
@@ -456,20 +621,17 @@ export function CompareTool() {
                 >
                   System + Tools 固定前缀
                 </label>
-                <input
+                <NumericInput
                   id="agent-sys"
-                  type="number"
                   min={0}
                   step={500}
+                  integer
                   value={agentConfig.systemAndToolsTokens}
-                  onChange={(e) => {
+                  onCommit={(systemAndToolsTokens) => {
                     setActivePresetId('custom')
-                    setAgentConfig((prev) => ({
-                      ...prev,
-                      systemAndToolsTokens: Math.max(0, Math.floor(Number(e.target.value) || 0))
-                    }))
+                    setAgentConfig((prev) => ({ ...prev, systemAndToolsTokens }))
                   }}
-                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                 />
               </div>
               <div>
@@ -479,20 +641,17 @@ export function CompareTool() {
                 >
                   每轮新增用户输入
                 </label>
-                <input
+                <NumericInput
                   id="agent-user"
-                  type="number"
                   min={0}
                   step={100}
+                  integer
                   value={agentConfig.userTurnTokens}
-                  onChange={(e) => {
+                  onCommit={(userTurnTokens) => {
                     setActivePresetId('custom')
-                    setAgentConfig((prev) => ({
-                      ...prev,
-                      userTurnTokens: Math.max(0, Math.floor(Number(e.target.value) || 0))
-                    }))
+                    setAgentConfig((prev) => ({ ...prev, userTurnTokens }))
                   }}
-                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                 />
               </div>
               <div>
@@ -502,20 +661,17 @@ export function CompareTool() {
                 >
                   每轮工具回传增长
                 </label>
-                <input
+                <NumericInput
                   id="agent-tool"
-                  type="number"
                   min={0}
                   step={200}
+                  integer
                   value={agentConfig.toolResultGrowthPerTurn}
-                  onChange={(e) => {
+                  onCommit={(toolResultGrowthPerTurn) => {
                     setActivePresetId('custom')
-                    setAgentConfig((prev) => ({
-                      ...prev,
-                      toolResultGrowthPerTurn: Math.max(0, Math.floor(Number(e.target.value) || 0))
-                    }))
+                    setAgentConfig((prev) => ({ ...prev, toolResultGrowthPerTurn }))
                   }}
-                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                 />
               </div>
               <div>
@@ -525,20 +681,17 @@ export function CompareTool() {
                 >
                   每轮可见输出 Token
                 </label>
-                <input
+                <NumericInput
                   id="agent-out"
-                  type="number"
                   min={0}
                   step={100}
+                  integer
                   value={agentConfig.visibleOutputTokens}
-                  onChange={(e) => {
+                  onCommit={(visibleOutputTokens) => {
                     setActivePresetId('custom')
-                    setAgentConfig((prev) => ({
-                      ...prev,
-                      visibleOutputTokens: Math.max(0, Math.floor(Number(e.target.value) || 0))
-                    }))
+                    setAgentConfig((prev) => ({ ...prev, visibleOutputTokens }))
                   }}
-                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                 />
               </div>
               <div>
@@ -548,21 +701,17 @@ export function CompareTool() {
                 >
                   思考倍率 (Reasoning / 可见输出)
                 </label>
-                <input
+                <NumericInput
                   id="agent-reason"
-                  type="number"
                   min={0}
                   max={10}
                   step={0.5}
                   value={agentConfig.reasoningMultiplier}
-                  onChange={(e) => {
+                  onCommit={(reasoningMultiplier) => {
                     setActivePresetId('custom')
-                    setAgentConfig((prev) => ({
-                      ...prev,
-                      reasoningMultiplier: Math.max(0, Number(e.target.value) || 0)
-                    }))
+                    setAgentConfig((prev) => ({ ...prev, reasoningMultiplier }))
                   }}
-                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                 />
               </div>
               <div>
@@ -573,12 +722,14 @@ export function CompareTool() {
                   <span>Prompt Cache 命中率</span>
                   <button
                     type="button"
-                    onClick={() =>
+                    aria-pressed={agentConfig.promptCacheEnabled}
+                    onClick={() => {
+                      setActivePresetId('custom')
                       setAgentConfig((prev) => ({
                         ...prev,
                         promptCacheEnabled: !prev.promptCacheEnabled
                       }))
-                    }
+                    }}
                     className={`rounded px-1.5 py-0.5 text-[10px] font-mono ${
                       agentConfig.promptCacheEnabled
                         ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
@@ -588,22 +739,18 @@ export function CompareTool() {
                     {agentConfig.promptCacheEnabled ? '已开启' : '已关闭'}
                   </button>
                 </label>
-                <input
+                <NumericInput
                   id="agent-cache-hit"
-                  type="number"
                   min={0}
                   max={1}
                   step={0.05}
                   disabled={!agentConfig.promptCacheEnabled}
                   value={agentConfig.cacheHitRatio}
-                  onChange={(e) => {
+                  onCommit={(cacheHitRatio) => {
                     setActivePresetId('custom')
-                    setAgentConfig((prev) => ({
-                      ...prev,
-                      cacheHitRatio: Math.min(1, Math.max(0, Number(e.target.value) || 0))
-                    }))
+                    setAgentConfig((prev) => ({ ...prev, cacheHitRatio }))
                   }}
-                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm disabled:opacity-50 dark:border-white/10 dark:bg-[#0c101a]"
+                  className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums disabled:opacity-50 dark:border-white/10 dark:bg-[#0c101a]"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -614,20 +761,17 @@ export function CompareTool() {
                   >
                     批量任务数
                   </label>
-                  <input
+                  <NumericInput
                     id="agent-runs"
-                    type="number"
                     min={1}
                     step={100}
+                    integer
                     value={agentConfig.runsCount ?? 1000}
-                    onChange={(e) => {
+                    onCommit={(runsCount) => {
                       setActivePresetId('custom')
-                      setAgentConfig((prev) => ({
-                        ...prev,
-                        runsCount: Math.max(1, Math.floor(Number(e.target.value) || 1000))
-                      }))
+                      setAgentConfig((prev) => ({ ...prev, runsCount }))
                     }}
-                    className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                    className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                   />
                 </div>
                 <div>
@@ -639,6 +783,7 @@ export function CompareTool() {
                       <button
                         key={item}
                         type="button"
+                        aria-pressed={currency === item}
                         onClick={() => setCurrency(item)}
                         className={`flex-1 rounded-md text-xs font-mono font-semibold transition-colors ${
                           currency === item
@@ -679,11 +824,17 @@ export function CompareTool() {
                       setText(e.target.value)
                       setResults({})
                     }}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !running && selectedModels.length) {
+                        e.preventDefault()
+                        void runCompare()
+                      }
+                    }}
                     className="min-h-40 w-full resize-y rounded-xl border border-slate-200 bg-slate-50/60 p-4 font-mono text-sm leading-relaxed text-slate-900 outline-none focus:border-cyan-500 dark:border-white/10 dark:bg-[#070a10] dark:text-slate-100"
                   />
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <p className="font-mono text-xs text-slate-500">
-                      当前长度：{text.length.toLocaleString('zh-CN')} 字符
+                      当前长度：{text.length.toLocaleString('zh-CN')} 字符 · Ctrl/⌘+Enter 运行
                     </p>
                     <Button onClick={runCompare} disabled={running || !selectedModels.length}>
                       {running ? (
@@ -703,15 +854,13 @@ export function CompareTool() {
                   >
                     单次总输入 Token（含缓存读取）
                   </label>
-                  <input
+                  <NumericInput
                     id="compare-manual-input"
-                    type="number"
                     min={0}
                     step={1000}
+                    integer
                     value={manualInput}
-                    onChange={(e) =>
-                      setManualInput(Math.max(0, Math.floor(Number(e.target.value) || 0)))
-                    }
+                    onCommit={setManualInput}
                     className="w-full border-b border-slate-300 bg-transparent py-2 font-mono text-4xl font-bold tabular-nums text-cyan-700 outline-none focus:border-cyan-500 dark:border-white/15 dark:text-cyan-300"
                   />
                   <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
@@ -730,15 +879,13 @@ export function CompareTool() {
                     >
                       其中缓存读取 Token
                     </label>
-                    <input
+                    <NumericInput
                       id="compare-cache"
-                      type="number"
                       min={0}
+                      integer
                       value={cacheTokens}
-                      onChange={(e) =>
-                        setCacheTokens(Math.max(0, Math.floor(Number(e.target.value) || 0)))
-                      }
-                      className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                      onCommit={setCacheTokens}
+                      className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                     />
                   </div>
                   <div>
@@ -748,15 +895,13 @@ export function CompareTool() {
                     >
                       每次输出 Token
                     </label>
-                    <input
+                    <NumericInput
                       id="compare-output"
-                      type="number"
                       min={0}
+                      integer
                       value={outputTokens}
-                      onChange={(e) =>
-                        setOutputTokens(Math.max(0, Math.floor(Number(e.target.value) || 0)))
-                      }
-                      className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                      onCommit={setOutputTokens}
+                      className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                     />
                   </div>
                 </div>
@@ -769,15 +914,13 @@ export function CompareTool() {
                     >
                       日请求数
                     </label>
-                    <input
+                    <NumericInput
                       id="compare-rpd"
-                      type="number"
                       min={0}
+                      integer
                       value={requestsPerDay}
-                      onChange={(e) =>
-                        setRequestsPerDay(Math.max(0, Math.floor(Number(e.target.value) || 0)))
-                      }
-                      className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                      onCommit={setRequestsPerDay}
+                      className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                     />
                   </div>
                   <div>
@@ -787,16 +930,14 @@ export function CompareTool() {
                     >
                       使用天数
                     </label>
-                    <input
+                    <NumericInput
                       id="compare-days"
-                      type="number"
                       min={0}
                       max={365}
+                      integer
                       value={days}
-                      onChange={(e) =>
-                        setDays(Math.max(0, Math.floor(Number(e.target.value) || 0)))
-                      }
-                      className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                      onCommit={setDays}
+                      className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                     />
                   </div>
                 </div>
@@ -811,6 +952,7 @@ export function CompareTool() {
                         <button
                           key={item}
                           type="button"
+                          aria-pressed={currency === item}
                           onClick={() => setCurrency(item)}
                           className={`flex-1 rounded-md py-1.5 text-xs font-mono font-semibold transition-colors ${
                             currency === item
@@ -830,14 +972,13 @@ export function CompareTool() {
                     >
                       汇率（1 USD）
                     </label>
-                    <input
+                    <NumericInput
                       id="compare-fx"
-                      type="number"
                       min={0.01}
                       step={0.01}
                       value={fxRate}
-                      onChange={(e) => setFxRate(Math.max(0.01, Number(e.target.value) || 7.25))}
-                      className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm dark:border-white/10 dark:bg-[#0c101a]"
+                      onCommit={setFxRate}
+                      className="min-h-10 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono text-sm tabular-nums dark:border-white/10 dark:bg-[#0c101a]"
                     />
                   </div>
                 </div>

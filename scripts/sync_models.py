@@ -205,6 +205,148 @@ def extra_open_models():
     return rows, unverified
 
 
+def _to_per_1m(raw):
+    if raw is None or raw == '':
+        return None
+    try:
+        v = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if v < 0:
+        return None
+    return round(v * 1_000_000.0, 6)
+
+
+def _extract_vg_price_entry(item):
+    p = item.get('pricing')
+    if not isinstance(p, dict):
+        return None
+    base_in = _to_per_1m(p.get('input'))
+    base_out = _to_per_1m(p.get('output'))
+    if base_in is None or base_out is None:
+        return None
+    base_cache = _to_per_1m(p.get('input_cache_read'))
+    base_cw = _to_per_1m(p.get('input_cache_write'))
+
+    in_tiers = p.get('input_tiers') if isinstance(p.get('input_tiers'), list) else []
+    out_tiers = p.get('output_tiers') if isinstance(p.get('output_tiers'), list) else []
+    cr_tiers = p.get('input_cache_read_tiers') if isinstance(p.get('input_cache_read_tiers'), list) else []
+
+    tiers = []
+    if len(in_tiers) >= 2:
+        for idx, it in enumerate(in_tiers[:6]):
+            t_in = _to_per_1m(it.get('cost'))
+            t_out = _to_per_1m(out_tiers[idx].get('cost')) if idx < len(out_tiers) else base_out
+            t_cr = _to_per_1m(cr_tiers[idx].get('cost')) if idx < len(cr_tiers) else base_cache
+            if t_in is None or t_out is None:
+                continue
+            raw_max = it.get('max')
+            max_in = int(raw_max) - 1 if isinstance(raw_max, (int, float)) and raw_max > 1 else None
+            if max_in is not None:
+                label = f'短上下文 (≤{max_in // 1000}K)'
+            else:
+                raw_min = it.get('min')
+                min_k = (int(raw_min) - 1) // 1000 if isinstance(raw_min, (int, float)) and raw_min > 1 else 0
+                label = f'长上下文 (>{min_k}K)' if min_k > 0 else '长上下文'
+            row = {'maxInput': max_in, 'label': label, 'input': t_in, 'output': t_out}
+            if t_cr is not None:
+                row['cache'] = t_cr
+            tiers.append(row)
+
+    if not tiers:
+        row = {'maxInput': None, 'label': '标准价', 'input': base_in, 'output': base_out}
+        if base_cache is not None:
+            row['cache'] = base_cache
+        tiers.append(row)
+
+    entry = {
+        'tiers': tiers,
+        'sourceUrl': 'https://vercel.com/ai-gateway/models',
+    }
+    if base_cw is not None and base_in > 0:
+        mult = round(base_cw / base_in, 2)
+        if 1.01 <= mult <= 5.0:
+            entry['cacheWriteMult'] = mult
+    return entry
+
+
+def vercel_gateway_catalog(gpt_rows, ds_rows):
+    """Fetch zero-auth, zero-markup pricing & Claude catalog from Vercel AI Gateway."""
+    try:
+        raw = json.loads(fetch('https://ai-gateway.vercel.sh/v1/models', timeout=25))
+    except Exception as e:
+        print('::warning::Vercel AI Gateway sync skipped: ' + str(e))
+        return [], {}
+
+    items = raw.get('data') if isinstance(raw, dict) else []
+    by_id = {
+        m['id']: m
+        for m in items
+        if isinstance(m, dict) and isinstance(m.get('id'), str) and m.get('type') == 'language'
+    }
+
+    claude_rows = []
+    claude_map = {}
+    claude_re = re.compile(r'^anthropic/claude-(opus|sonnet|haiku|fable)-([5-9](?:\.\d+)?)$')
+    for vg_id, m in sorted(by_id.items()):
+        match = claude_re.match(vg_id)
+        if not match:
+            continue
+        family, ver = match.groups()
+        norm_id = f'claude-{family}-{ver.replace(".", "-")}'
+        ctx = int(m.get('context_window') or 200_000)
+        max_out = int(m.get('max_tokens') or 64_000)
+        if ctx < 1 or ctx > 10_000_000:
+            ctx = 200_000
+        if max_out < 1 or max_out > ctx:
+            max_out = min(64_000, ctx)
+        claude_rows.append({
+            'id': norm_id,
+            'label': f'Claude {family.capitalize()} {ver}',
+            'contextWindow': ctx,
+            'maxOutput': max_out,
+        })
+        claude_map[norm_id] = vg_id
+
+    pricing = {}
+
+    def record(model_id, *vg_candidates):
+        for vg_id in vg_candidates:
+            m = by_id.get(vg_id)
+            if not m:
+                continue
+            entry = _extract_vg_price_entry(m)
+            if entry:
+                pricing[model_id] = entry
+                return
+
+    for row in gpt_rows:
+        record(row['id'], 'openai/' + row['id'])
+
+    for row in ds_rows:
+        repo_slug = row.get('repository', '').lower()
+        if row['id'] == 'deepseek-flash':
+            record('deepseek-flash', 'deepseek/' + repo_slug, 'deepseek/deepseek-v4.1-flash-1214', 'deepseek/deepseek-v4.1-flash')
+        elif row['id'] == 'deepseek-v4-pro':
+            record('deepseek-v4-pro', 'deepseek/' + repo_slug, 'deepseek/deepseek-v4-pro-0813', 'deepseek/deepseek-v4-pro')
+
+    gemini_re = re.compile(r'^google/(gemini-(?:[3-9]\d*(?:\.\d+)?-(?:flash(?:-lite)?|pro|carbon|hydrogen|neon)(?:-preview)?|helium))$')
+    for vg_id in sorted(by_id):
+        m = gemini_re.match(vg_id)
+        if m:
+            record(m.group(1), vg_id)
+
+    for cid, vg_id in claude_map.items():
+        record(cid, vg_id)
+    record('claude-opus-4-6', 'anthropic/claude-opus-4.6')
+    record('claude-sonnet-4-6', 'anthropic/claude-sonnet-4.6')
+
+    record('glm-5', 'zai/glm-5')
+    record('kimi-k3', 'moonshotai/kimi-k3')
+
+    return claude_rows[:20], pricing
+
+
 def write_summary(result, unverified):
     Path('pending-review.json').write_text(
         json.dumps({'unverified': unverified}, ensure_ascii=False, indent=2) + '\n',
@@ -217,6 +359,8 @@ def write_summary(result, unverified):
     lines.append(f"- 已核验 GPT：{len(result['gpt'])} 项（o200k_base 官方映射校验通过）")
     lines.append(f"- 已核验 DeepSeek：{len(result['deepseek'])} 项")
     lines.append(f"- 已核验开源词表（Qwen/GLM/Kimi）：{len(result.get('extra', []))} 项")
+    lines.append(f"- 自动同步 Claude 目录：{len(result.get('claude', []))} 项（零鉴权上游）")
+    lines.append(f"- 自动同步实时价表：{len(result.get('pricing', {}))} 项（零加价上游）")
     if unverified:
         lines.extend(['', '### 待人工审核的新模型 / 异常项', '', '| 厂商 | 模型 | 原因 | 来源 |', '|---|---|---|---|'])
         for item in unverified:
@@ -236,9 +380,14 @@ def collect():
         ds_rows, ds_pending = b.result()
         extra_rows, extra_pending = c.result()
     unverified = gpt_pending + ds_pending + extra_pending
+    claude_rows, live_pricing = vercel_gateway_catalog(gpt_rows, ds_rows)
     result = {'gpt': gpt_rows, 'deepseek': ds_rows}
     if extra_rows:
         result['extra'] = extra_rows
+    if claude_rows:
+        result['claude'] = claude_rows
+    if live_pricing:
+        result['pricing'] = live_pricing
     if unverified:
         result['unverified'] = unverified
     Path('candidate.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf8')

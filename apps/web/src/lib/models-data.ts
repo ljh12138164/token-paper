@@ -35,6 +35,28 @@ export type ExtraCatalogModel = {
   maxInput?: number
 }
 
+export type ClaudeCatalogModel = {
+  id: string
+  label: string
+  contextWindow: number
+  maxOutput?: number
+  maxInput?: number
+}
+
+export type LivePriceTier = {
+  maxInput: number | null
+  label: string
+  input: number
+  cache?: number | null
+  output: number
+}
+
+export type LivePriceEntry = {
+  tiers: LivePriceTier[]
+  cacheWriteMult?: number
+  sourceUrl?: string
+}
+
 const defaultOpenModels: ExtraCatalogModel[] = [
   {
     id: 'qwen-3.5',
@@ -241,6 +263,8 @@ export const defaultModel = 'gpt-6.2-sol'
 export type Catalog = Omit<typeof fallback, 'gpt'> & {
   gpt: Array<(typeof fallback.gpt)[number] & { encodingVerified?: boolean }>
   extra?: ExtraCatalogModel[]
+  claude?: ClaudeCatalogModel[]
+  pricing?: Record<string, LivePriceEntry>
 }
 
 export function makeModels(c: Catalog): ModelDefinition[] {
@@ -258,6 +282,25 @@ export function makeModels(c: Catalog): ModelDefinition[] {
       tokenizerLabel: `${m.repository} · 本地词表`
     })
   )
+
+  const dynamicClaudeRows: ModelDefinition[] = c.claude?.length
+    ? [
+        ...c.claude.map(
+          (m): ModelDefinition => ({
+            id: m.id,
+            label: m.label,
+            provider: 'claude',
+            providerLabel: 'Anthropic',
+            contextWindow: m.contextWindow,
+            maxOutput: m.maxOutput,
+            maxInput: m.maxInput,
+            tokenizerLabel: 'Anthropic count_tokens（需服务端 Key）',
+            mode: 'official-api'
+          })
+        ),
+        ...claudeModels.filter((hist) => !c.claude?.some((live) => live.id === hist.id))
+      ]
+    : claudeModels
 
   return [
     ...c.gpt.map(
@@ -295,7 +338,7 @@ export function makeModels(c: Catalog): ModelDefinition[] {
         label: m.id.replace('gemini', 'Gemini').replaceAll('-', ' ')
       })
     ),
-    ...claudeModels,
+    ...dynamicClaudeRows,
     ...historical.map((m) => ({ ...m, label: m.label + ' · 历史' }))
   ]
 }

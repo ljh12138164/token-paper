@@ -33,8 +33,37 @@ describe('publication guard', () => {
             contextWindow: 262144,
             maxOutput: 65536
           }
-        ]
+        ],
+        claude: [
+          {
+            id: 'claude-sonnet-5-6',
+            label: 'Claude Sonnet 5.6',
+            contextWindow: 1000000,
+            maxOutput: 128000
+          }
+        ],
+        pricing: {
+          'claude-sonnet-5-6': {
+            tiers: [{ maxInput: null, label: '标准价', input: 2, cache: 0.1, output: 10 }],
+            cacheWriteMult: 1.25
+          }
+        }
       })
     ).not.toThrow()
+
+    const withPrice = {
+      ...catalog,
+      pricing: {
+        'gpt-6-luna': { tiers: [{ maxInput: 272000, label: 'short', input: 0.1, output: 0.5 }] }
+      }
+    }
+    expect(() =>
+      guard(withPrice, {
+        ...catalog,
+        pricing: {
+          'gpt-6-luna': { tiers: [{ maxInput: 272000, label: 'short', input: 5, output: 0.5 }] }
+        }
+      })
+    ).toThrow(/suspicious price jump/)
   })
 })

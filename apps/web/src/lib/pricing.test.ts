@@ -3,6 +3,8 @@ import {
   buildNumericShareParams,
   calculateAgentSessionBill,
   calculateApiBill,
+  getLivePriceRecord,
+  getPriceRecord,
   type ModelPricingRecord,
   PRICING_CATALOG_VERSION,
   readNumericSnapshot,
@@ -99,7 +101,7 @@ describe('versioned API billing calculator', () => {
   })
 
   it('never displays unknown rates as free and validates C <= I and context limit', () => {
-    const unknown = VERSIONED_PRICE_TABLE['qwen-3.5']
+    const unknown = getPriceRecord('unverified-custom-model')
     const bill = calculateApiBill(unknown, {
       totalInputTokens: 10_000,
       cachedReadTokens: 0,
@@ -132,7 +134,7 @@ describe('versioned API billing calculator', () => {
   })
 
   it('marks local rate overrides as assumptions without mutating the price table', () => {
-    const unknown = VERSIONED_PRICE_TABLE['qwen-3.5']
+    const unknown = getPriceRecord('unverified-custom-model')
     const overridden = calculateApiBill(unknown, {
       totalInputTokens: 10_000,
       cachedReadTokens: 4_000,
@@ -262,7 +264,10 @@ describe('v2 verified Claude/Gemini pricing & Agent multi-turn simulator', () =>
       'gemini-3.6-flash',
       'gemini-3.1-pro-preview',
       'gemini-3.5-flash-lite',
-      'gemini-3.1-flash-lite'
+      'gemini-3.1-flash-lite',
+      'qwen-3.5',
+      'glm-5',
+      'kimi-k3'
     ]) {
       const rec = VERSIONED_PRICE_TABLE[id]
       expect(rec).toBeDefined()
@@ -327,5 +332,84 @@ describe('v2 verified Claude/Gemini pricing & Agent multi-turn simulator', () =>
     })
     expect(sim.valid).toBe(true)
     expect(sim.overflow).toBe(true)
+  })
+
+  it('computes verified Chinese flagship models including uncached Qwen 3.5 in Agent simulator', () => {
+    const glm = calculateApiBill(VERSIONED_PRICE_TABLE['glm-5'], {
+      totalInputTokens: 1_000_000,
+      cachedReadTokens: 0,
+      outputTokens: 1_000_000,
+      requestsPerDay: 1,
+      days: 1
+    })
+    expect(glm.perRequest.total).toBe(4.2)
+
+    const kimi = calculateApiBill(VERSIONED_PRICE_TABLE['kimi-k3'], {
+      totalInputTokens: 1_000_000,
+      cachedReadTokens: 500_000,
+      outputTokens: 1_000_000,
+      requestsPerDay: 1,
+      days: 1
+    })
+    expect(kimi.perRequest.total).toBe(16.65)
+
+    const qwenAgent = calculateAgentSessionBill(VERSIONED_PRICE_TABLE['qwen-3.5'], {
+      turns: 4,
+      systemAndToolsTokens: 2000,
+      userTurnTokens: 500,
+      toolResultGrowthPerTurn: 500,
+      visibleOutputTokens: 300,
+      reasoningMultiplier: 0,
+      promptCacheEnabled: true,
+      cacheHitRatio: 0.8,
+      runsCount: 100
+    })
+    expect(qwenAgent.valid).toBe(true)
+    expect(qwenAgent.singleRunUsd).not.toBeNull()
+    expect(qwenAgent.cacheSavingsUsd).toBe(0)
+  })
+
+  it('merges live auto-synced pricing while preserving verified cache fallback and cacheWriteMult', () => {
+    const live = {
+      'glm-5': {
+        tiers: [{ maxInput: null, label: '标准价', input: 1.1, output: 3.5 }]
+      },
+      'gemini-4-neon': {
+        tiers: [{ maxInput: null, label: '标准价', input: 3, cache: 0.15, output: 15 }],
+        cacheWriteMult: 1.25
+      }
+    }
+    const glm = getLivePriceRecord('glm-5', live, 'live-2027-01-12')
+    expect(glm.pricingVersion).toBe('live-2027-01-12')
+    expect(glm.tiers[0].inputRate).toBe('1.1')
+    expect(glm.tiers[0].cacheReadRate).toBe('0.2')
+
+    const gem = getLivePriceRecord('gemini-4-neon', live, 'live-2027-01-12')
+    const simWithWrite = calculateAgentSessionBill(gem, {
+      turns: 2,
+      systemAndToolsTokens: 10000,
+      userTurnTokens: 1000,
+      toolResultGrowthPerTurn: 0,
+      visibleOutputTokens: 100,
+      reasoningMultiplier: 0,
+      promptCacheEnabled: true,
+      cacheHitRatio: 0.8
+    })
+    const simNoWrite = calculateAgentSessionBill(
+      { ...gem, cacheWriteMult: 1.0 },
+      {
+        turns: 2,
+        systemAndToolsTokens: 10000,
+        userTurnTokens: 1000,
+        toolResultGrowthPerTurn: 0,
+        visibleOutputTokens: 100,
+        reasoningMultiplier: 0,
+        promptCacheEnabled: true,
+        cacheHitRatio: 0.8
+      }
+    )
+    expect(simWithWrite.singleRunUsd).not.toBeNull()
+    expect(simNoWrite.singleRunUsd).not.toBeNull()
+    expect((simWithWrite.singleRunUsd ?? 0) > (simNoWrite.singleRunUsd ?? 0)).toBe(true)
   })
 })

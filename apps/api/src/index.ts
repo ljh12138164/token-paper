@@ -353,7 +353,11 @@ api.post('/api/count/claude', parseCountRequest(), async (context) => {
   if (!(await verifyTurnstile(context.env, request.turnstileToken, actor))) {
     return context.json(errorBody('turnstile_failed', '人机验证未通过，请刷新验证后重试'), 403)
   }
-  if (!allowedClaudeModels.has(request.model)) {
+  const catalog = await current(context.env)
+  if (
+    !(catalog?.claude?.some((row) => row.id === request.model) ?? false) &&
+    !allowedClaudeModels.has(request.model)
+  ) {
     return context.json(errorBody('model_not_allowed', '该 Claude 模型未启用'), 400)
   }
   const fileError = validateFile(request)

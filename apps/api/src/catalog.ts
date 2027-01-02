@@ -9,6 +9,22 @@ const extraModel = base.extend({
   repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
   revision: z.string().regex(/^[0-9a-f]{40}$/)
 })
+const claudeModel = base.extend({
+  id: z.string().regex(/^claude-[a-z0-9.-]{1,48}$/),
+  label: z.string().min(1).max(60)
+})
+const pricingTierSchema = z.object({
+  maxInput: z.number().int().positive().max(100_000_000).nullable(),
+  label: z.string().min(1).max(40),
+  input: z.number().min(0).max(500),
+  cache: z.number().min(0).max(500).nullable().optional(),
+  output: z.number().min(0).max(500)
+})
+const livePriceEntrySchema = z.object({
+  tiers: z.array(pricingTierSchema).min(1).max(6),
+  cacheWriteMult: z.number().min(1).max(5).optional(),
+  sourceUrl: z.string().url().max(300).optional()
+})
 const unverifiedItem = z.object({
   provider: z.string().min(1).max(32),
   id: z.string().min(1).max(100),
@@ -36,6 +52,8 @@ const local = z.object({
     )
     .length(2),
   extra: z.array(extraModel).max(20).optional(),
+  claude: z.array(claudeModel).max(20).optional(),
+  pricing: z.record(z.string().min(1).max(80), livePriceEntrySchema).optional(),
   unverified: z.array(unverifiedItem).max(50).optional()
 })
 const catalogSchema = local.extend({
@@ -128,6 +146,23 @@ export function guard(previous: Catalog | null, next: Catalog) {
       next.extra.some((m) => m.maxOutput > m.contextWindow || (m.maxInput ?? 0) > m.contextWindow)
     )
       throw Error('invalid limits or duplicates: extra')
+  }
+  if (next.claude) {
+    if (
+      new Set(next.claude.map((m) => m.id)).size !== next.claude.length ||
+      next.claude.some((m) => m.maxOutput > m.contextWindow || (m.maxInput ?? 0) > m.contextWindow)
+    )
+      throw Error('invalid limits or duplicates: claude')
+  }
+  if (next.pricing) {
+    for (const [id, entry] of Object.entries(next.pricing)) {
+      const prevEntry = previous?.pricing?.[id]
+      const oldIn = prevEntry?.tiers[0]?.input ?? 0
+      const newIn = entry.tiers[0]?.input ?? 0
+      if (oldIn > 0 && (newIn <= 0 || newIn > oldIn * 10)) {
+        throw Error('suspicious price jump: ' + id)
+      }
+    }
   }
 }
 export async function sync(request: Request, env: Env) {

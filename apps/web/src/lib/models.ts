@@ -6,6 +6,7 @@ import {
   defaultModel,
   fallbackUpdated,
   initialModels,
+  type LivePriceEntry,
   type LocalTokenizer,
   type ModelDefinition,
   type ModelId,
@@ -14,6 +15,7 @@ import {
   modelGroups,
   providerLinks
 } from './models-data'
+import { PRICING_CATALOG_VERSION } from './pricing'
 
 export {
   defaultModel,
@@ -27,7 +29,16 @@ export {
 }
 
 export function useCatalog(id: string) {
-  const [state, set] = useState({ models: initialModels, updated: fallbackUpdated })
+  const [state, set] = useState<{
+    models: ModelDefinition[]
+    updated: string
+    pricing?: Record<string, LivePriceEntry>
+    pricingVersion: string
+  }>({
+    models: initialModels,
+    updated: fallbackUpdated,
+    pricingVersion: PRICING_CATALOG_VERSION
+  })
   useEffect(() => {
     const abort = new AbortController()
     fetch('/api/models', { signal: abort.signal })
@@ -48,7 +59,12 @@ export function useCatalog(id: string) {
           if (!previous) return
           models.push({ ...previous, label: previous.label + ' · 历史' })
         }
-        set({ models, updated: c.updated })
+        const hasLivePricing = Boolean(c.pricing && Object.keys(c.pricing).length > 0)
+        const pricingVersion =
+          hasLivePricing && c.updated.length >= 10
+            ? `live-${c.updated.slice(0, 10)}`
+            : PRICING_CATALOG_VERSION
+        set({ models, updated: c.updated, pricing: c.pricing, pricingVersion })
       })
       .catch(() => {})
     return () => abort.abort()

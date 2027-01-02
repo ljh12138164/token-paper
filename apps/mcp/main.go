@@ -36,12 +36,26 @@ type model struct {
 	Encoding         string `json:"encoding,omitempty"`
 	EncodingVerified bool   `json:"encodingVerified,omitempty"`
 }
+type livePriceTier struct {
+	MaxInput *int     `json:"maxInput"`
+	Label    string   `json:"label"`
+	Input    float64  `json:"input"`
+	Cache    *float64 `json:"cache,omitempty"`
+	Output   float64  `json:"output"`
+}
+type livePriceEntry struct {
+	Tiers          []livePriceTier `json:"tiers"`
+	CacheWriteMult float64         `json:"cacheWriteMult,omitempty"`
+	SourceURL      string          `json:"sourceUrl,omitempty"`
+}
 type catalog struct {
-	GPT      []model `json:"gpt"`
-	DeepSeek []model `json:"deepseek"`
-	Gemini   []model `json:"gemini"`
-	Extra    []model `json:"extra,omitempty"`
-	Updated  string  `json:"updated"`
+	GPT      []model                   `json:"gpt"`
+	DeepSeek []model                   `json:"deepseek"`
+	Gemini   []model                   `json:"gemini"`
+	Extra    []model                   `json:"extra,omitempty"`
+	Claude   []model                   `json:"claude,omitempty"`
+	Pricing  map[string]livePriceEntry `json:"pricing,omitempty"`
+	Updated  string                    `json:"updated"`
 }
 
 var active atomic.Pointer[catalog]
@@ -51,7 +65,7 @@ func install(data []byte) error {
 	if json.Unmarshal(data, &c) != nil || len(c.GPT) == 0 || len(c.DeepSeek) != 2 || len(c.Gemini) == 0 || c.Updated == "" {
 		return errors.New("invalid catalog")
 	}
-	for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra} {
+	for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra, c.Claude} {
 		for _, m := range group {
 			if m.Context < 1 || m.MaxOutput < 1 || m.MaxOutput > m.Context || m.ID == "" {
 				return errors.New("invalid model")
@@ -69,7 +83,7 @@ func refresh() {
 		return
 	}
 	defer r.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(r.Body, 65536))
+	data, err := io.ReadAll(io.LimitReader(r.Body, 262144))
 	if err != nil || r.StatusCode != 200 || install(data) != nil {
 		log.Print("catalog refresh rejected")
 	}
@@ -98,7 +112,7 @@ type budgetResult struct {
 
 func budget(a budgetArgs) (budgetResult, error) {
 	c := active.Load()
-	for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra} {
+	for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra, c.Claude} {
 		for _, m := range group {
 			if m.ID != a.Model {
 				continue
@@ -305,10 +319,71 @@ var verifiedPrices = map[string]struct {
 		note: "Google Gemini 3.1 Flash-Lite standard paid tier",
 		tiers: []rateTier{{0, "standard", 0.25, 0.025, 1.5}},
 	},
+	"qwen-3.5": {
+		note: "Alibaba Cloud Model Studio International Qwen3.5-397B-A17B (<=256K); context caching unsupported",
+		tiers: []rateTier{{0, "standard (397B-A17B)", 0.6, -1, 3.6}},
+	},
+	"glm-5": {
+		note: "Z.AI official international USD pricing for GLM-5",
+		tiers: []rateTier{{0, "standard", 1, 0.2, 3.2}},
+	},
+	"kimi-k3": {
+		note: "Moonshot AI official international USD pricing for Kimi K3 (90% cache discount; reasoning billed as output)",
+		tiers: []rateTier{{0, "standard", 3, 0.3, 15}},
+	},
 }
 
 func roundUSD(v float64) float64 {
 	return math.Round(v*1e9) / 1e9
+}
+
+func resolvePriceEntry(modelID string) (tiers []rateTier, cacheWriteMult float64, note string, version string, verified bool) {
+	version = pricingCatalogVersion
+	staticEntry, hasStatic := verifiedPrices[modelID]
+	defaultCW := 1.0
+	if strings.HasPrefix(modelID, "claude-") {
+		defaultCW = 1.25
+	}
+	if c := active.Load(); c != nil && len(c.Pricing) > 0 {
+		if live, ok := c.Pricing[modelID]; ok && len(live.Tiers) > 0 {
+			out := make([]rateTier, 0, len(live.Tiers))
+			for idx, lt := range live.Tiers {
+				maxIn := 0
+				if lt.MaxInput != nil && *lt.MaxInput > 0 {
+					maxIn = *lt.MaxInput
+				}
+				ca := -1.0
+				if lt.Cache != nil && *lt.Cache >= 0 {
+					ca = *lt.Cache
+				} else if hasStatic {
+					stIdx := idx
+					if stIdx >= len(staticEntry.tiers) {
+						stIdx = len(staticEntry.tiers) - 1
+					}
+					if staticEntry.tiers[stIdx].cache >= 0 {
+						ca = staticEntry.tiers[stIdx].cache
+					}
+				}
+				out = append(out, rateTier{maxInput: maxIn, label: lt.Label, input: lt.Input, cache: ca, output: lt.Output})
+			}
+			cw := defaultCW
+			if live.CacheWriteMult >= 1.0 && live.CacheWriteMult <= 5.0 {
+				cw = live.CacheWriteMult
+			}
+			if len(c.Updated) >= 10 {
+				version = "live-" + c.Updated[:10]
+			}
+			n := "Live auto-synced upstream pricing (zero-markup)"
+			if hasStatic && staticEntry.note != "" {
+				n = staticEntry.note
+			}
+			return out, cw, n, version, true
+		}
+	}
+	if hasStatic {
+		return staticEntry.tiers, defaultCW, staticEntry.note, version, true
+	}
+	return nil, defaultCW, "", version, false
 }
 
 func estimateCost(a costArgs) (costResult, error) {
@@ -333,7 +408,7 @@ func estimateCost(a costArgs) (costResult, error) {
 		days = *a.Days
 	}
 	if c := active.Load(); c != nil {
-		for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra} {
+		for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra, c.Claude} {
 			for _, m := range group {
 				if m.ID != a.Model {
 					continue
@@ -358,19 +433,24 @@ func estimateCost(a costArgs) (costResult, error) {
 		TotalRequests:       totalReqs,
 	}
 	var inR, caR, outR *float64
-	if entry, ok := verifiedPrices[a.Model]; ok {
+	if tiers, _, note, version, ok := resolvePriceEntry(a.Model); ok {
 		res.Verified = true
-		res.Note = entry.note
-		chosen := entry.tiers[len(entry.tiers)-1]
-		for _, tier := range entry.tiers {
+		res.Note = note
+		res.PricingVersion = version
+		chosen := tiers[len(tiers)-1]
+		for _, tier := range tiers {
 			if tier.maxInput == 0 || a.InputTokens <= tier.maxInput {
 				chosen = tier
 				break
 			}
 		}
 		res.Tier = chosen.label
-		vIn, vCa, vOut := chosen.input, chosen.cache, chosen.output
-		inR, caR, outR = &vIn, &vCa, &vOut
+		vIn, vOut := chosen.input, chosen.output
+		inR, outR = &vIn, &vOut
+		if chosen.cache >= 0 {
+			vCa := chosen.cache
+			caR = &vCa
+		}
 	} else {
 		res.Tier = "unknown"
 		res.Note = "No verified official rate for this model; pass custom rates to simulate"
@@ -477,13 +557,12 @@ func estimateAgentCost(a agentCostArgs) (agentCostResult, error) {
 
 	reasoningPerTurn := int(math.Round(float64(a.VisibleOutputTokens) * a.ReasoningMultiplier))
 	billableOutPerTurn := a.VisibleOutputTokens + reasoningPerTurn
-	isClaude := strings.HasPrefix(a.Model, "claude-")
-	cacheWriteMult := 1.0
-	if isClaude && cacheEnabled {
-		cacheWriteMult = 1.25
-	}
 
-	entry, verified := verifiedPrices[a.Model]
+	tiers, liveCW, note, version, verified := resolvePriceEntry(a.Model)
+	cacheWriteMult := 1.0
+	if cacheEnabled {
+		cacheWriteMult = liveCW
+	}
 	historyTokens := 0
 	peakInput := 0
 	totalUncached := 0
@@ -514,18 +593,26 @@ func estimateAgentCost(a agentCostArgs) (agentCostResult, error) {
 		totalReasoningOut += reasoningPerTurn
 
 		if verified {
-			chosen := entry.tiers[len(entry.tiers)-1]
-			for _, tier := range entry.tiers {
+			chosen := tiers[len(tiers)-1]
+			for _, tier := range tiers {
 				if tier.maxInput == 0 || turnInput <= tier.maxInput {
 					chosen = tier
 					break
 				}
 			}
+			effCached := cachedRead
+			effUncached := uncached
+			cacheRate := chosen.cache
+			if chosen.cache < 0 {
+				effCached = 0
+				effUncached = turnInput
+				cacheRate = chosen.input
+			}
 			writeMult := 1.0
 			if t == 1 {
 				writeMult = cacheWriteMult
 			}
-			turnInCost := (float64(uncached)/1e6)*chosen.input*writeMult + (float64(cachedRead)/1e6)*chosen.cache
+			turnInCost := (float64(effUncached)/1e6)*chosen.input*writeMult + (float64(effCached)/1e6)*cacheRate
 			turnNoCacheInCost := (float64(turnInput) / 1e6) * chosen.input
 			turnOutCost := (float64(billableOutPerTurn) / 1e6) * chosen.output
 			singleWithCache += turnInCost + turnOutCost
@@ -537,7 +624,7 @@ func estimateAgentCost(a agentCostArgs) (agentCostResult, error) {
 
 	overflow := false
 	if c := active.Load(); c != nil {
-		for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra} {
+		for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra, c.Claude} {
 			for _, m := range group {
 				if m.ID != a.Model {
 					continue
@@ -551,7 +638,7 @@ func estimateAgentCost(a agentCostArgs) (agentCostResult, error) {
 
 	res := agentCostResult{
 		Model:                       a.Model,
-		PricingVersion:              pricingCatalogVersion,
+		PricingVersion:              version,
 		Verified:                    verified,
 		Overflow:                    overflow,
 		PeakTurnInputTokens:         peakInput,
@@ -566,7 +653,7 @@ func estimateAgentCost(a agentCostArgs) (agentCostResult, error) {
 		res.Note = "No verified official rate for this model; USD totals are null"
 		return res, nil
 	}
-	res.Note = entry.note
+	res.Note = note
 	sWith := roundUSD(singleWithCache)
 	sNo := roundUSD(singleNoCache)
 	batch := roundUSD(singleWithCache * float64(runs))

@@ -10,7 +10,7 @@ import {
   buildNumericShareParams,
   calculateAgentSessionBill,
   calculateApiBill,
-  getPriceRecord,
+  getLivePriceRecord,
   PRICING_CATALOG_VERSION,
   type RateOverride,
   readNumericSnapshot,
@@ -179,7 +179,7 @@ function NumericInput({
 }
 
 export function CompareTool() {
-  const { models } = useCatalog('gpt-6.2-sol')
+  const { models, pricing: livePricing, pricingVersion } = useCatalog('gpt-6.2-sol')
 
   const [inputMode, setInputMode] = useState<InputMode>('text')
   const [text, setText] = useState(
@@ -332,7 +332,11 @@ export function CompareTool() {
   }
 
   function selectAllVerified() {
-    setSelectedIds(models.filter((m) => getPriceRecord(m.id).verified).map((m) => m.id))
+    setSelectedIds(
+      models
+        .filter((m) => getLivePriceRecord(m.id, livePricing, pricingVersion).verified)
+        .map((m) => m.id)
+    )
   }
 
   function updateOverride(
@@ -453,7 +457,7 @@ export function CompareTool() {
 
   const agentLeaderboard = useMemo(() => {
     const rows = models.map((model) => {
-      const record = getPriceRecord(model.id)
+      const record = getLivePriceRecord(model.id, livePricing, pricingVersion)
       const sim = calculateAgentSessionBill(record, {
         ...agentConfig,
         contextWindow: model.contextWindow,
@@ -472,7 +476,7 @@ export function CompareTool() {
       if (bCost !== null) return 1
       return a.model.label.localeCompare(b.model.label)
     })
-  }, [models, agentConfig])
+  }, [models, agentConfig, livePricing, pricingVersion])
 
   const hasAnyOverride = Object.keys(overrides).length > 0
 
@@ -536,7 +540,7 @@ export function CompareTool() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-500 dark:text-slate-400">
-            <span>价表版本 {PRICING_CATALOG_VERSION}</span>
+            <span>价表版本 {pricingVersion}</span>
             {hasAnyOverride && inputMode !== 'agent' && (
               <Button variant="ghost" size="sm" onClick={resetOverrides}>
                 <RotateCcw aria-hidden className="size-3.5" />
@@ -1007,7 +1011,7 @@ export function CompareTool() {
               <div className="flex flex-wrap gap-2">
                 {models.map((model) => {
                   const active = selectedIds.includes(model.id)
-                  const rec = getPriceRecord(model.id)
+                  const rec = getLivePriceRecord(model.id, livePricing, pricingVersion)
                   return (
                     <button
                       key={model.id}
@@ -1135,7 +1139,7 @@ export function CompareTool() {
               {selectedModels.map((model) => {
                 const row = results[model.id] ?? { status: 'idle' }
                 const inputCount = inputMode === 'manual' ? manualInput : row.count
-                const priceRecord = getPriceRecord(model.id)
+                const priceRecord = getLivePriceRecord(model.id, livePricing, pricingVersion)
                 const tier = selectPricingTier(priceRecord, inputCount ?? 0)
                 const override = overrides[model.id]
                 const bill =

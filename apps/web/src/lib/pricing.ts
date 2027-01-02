@@ -1,3 +1,5 @@
+import type { LivePriceEntry } from './models-data'
+
 export type PricingTier = {
   /** Inclusive lower bound of per-request total input tokens. */
   minInputTokens: number
@@ -20,6 +22,7 @@ export type ModelPricingRecord = {
   sourceUrl: string
   verified: boolean
   pricingVersion: string
+  cacheWriteMult?: number
   note?: string
   tiers: PricingTier[]
 }
@@ -455,19 +458,19 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     currency: 'USD',
     unit: '1M_TOKENS',
     effectiveAt: '2027-01-02',
-    verifiedAt: null,
-    sourceUrl: 'https://help.aliyun.com/zh/model-studio/model-pricing',
-    verified: false,
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://www.alibabacloud.com/help/en/model-studio/models',
+    verified: true,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: '系列别名覆盖多个子档位（Flash $0.1/$0.4、Plus $0.4/$2.4、397B $0.6/$3.6），请按具体规格填写本机假设价',
+    note: '阿里云百炼国际站 Qwen3.5-397B-A17B 官方价（≤256K）；该开源档暂不支持 Context Cache（同系 qwen3.5-plus 为 $0.4/$2.4、flash 为 $0.1/$0.4）',
     tiers: [
       {
         minInputTokens: 0,
         maxInputTokens: null,
-        label: '待核实',
-        inputRate: null,
+        label: '标准价 (397B-A17B)',
+        inputRate: '0.6',
         cacheReadRate: null,
-        outputRate: null
+        outputRate: '3.6'
       }
     ]
   },
@@ -477,19 +480,19 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     currency: 'USD',
     unit: '1M_TOKENS',
     effectiveAt: '2027-01-02',
-    verifiedAt: null,
-    sourceUrl: 'https://open.bigmodel.cn/pricing',
-    verified: false,
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://docs.z.ai/guides/overview/pricing',
+    verified: true,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: '系列别名覆盖多个子档位（Flash $0.15/$0.5、旗舰约 $1.4/$4.4），请按具体规格填写本机假设价',
+    note: 'Z.AI 国际站 GLM-5 官方美元价（缓存存储限时免费；同系升级版 GLM-5.3/5.4 为 $1.4/$4.4、Flash 为 $0.15/$0.50）',
     tiers: [
       {
         minInputTokens: 0,
         maxInputTokens: null,
-        label: '待核实',
-        inputRate: null,
-        cacheReadRate: null,
-        outputRate: null
+        label: '标准价',
+        inputRate: '1',
+        cacheReadRate: '0.2',
+        outputRate: '3.2'
       }
     ]
   },
@@ -499,19 +502,19 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     currency: 'USD',
     unit: '1M_TOKENS',
     effectiveAt: '2027-01-02',
-    verifiedAt: null,
-    sourceUrl: 'https://platform.moonshot.cn/docs/pricing/chat',
-    verified: false,
+    verifiedAt: '2027-01-02',
+    sourceUrl: 'https://platform.moonshot.ai/docs/pricing/chat',
+    verified: true,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: '系列别名覆盖多个子档位（标准/Pro 约 $2–$3 输入、$15 输出），请按具体规格填写本机假设价',
+    note: 'Moonshot AI 国际站 Kimi K3 官方美元价（自动前缀缓存享 1 折，推理 Token 按输出计费；衍生档 kimi-k3.1-pro 为 $2/$10、k3.2-flash 为 $0.3/$1.2）',
     tiers: [
       {
         minInputTokens: 0,
         maxInputTokens: null,
-        label: '待核实',
-        inputRate: null,
-        cacheReadRate: null,
-        outputRate: null
+        label: '标准价',
+        inputRate: '3',
+        cacheReadRate: '0.3',
+        outputRate: '15'
       }
     ]
   }
@@ -590,6 +593,46 @@ export function selectPricingTier(
       (tier.maxInputTokens === null || totalInputTokens <= tier.maxInputTokens)
   )
   return matched ?? record.tiers[record.tiers.length - 1]
+}
+
+export function getLivePriceRecord(
+  modelId: string,
+  livePricing?: Record<string, LivePriceEntry>,
+  liveVersion?: string
+): ModelPricingRecord {
+  const base = getPriceRecord(modelId)
+  const live = livePricing?.[modelId]
+  if (!live?.tiers?.length) return base
+  let prevMax = -1
+  const tiers: PricingTier[] = live.tiers.map((lt, idx) => {
+    const minInputTokens = prevMax < 0 ? 0 : prevMax + 1
+    prevMax = lt.maxInput ?? prevMax
+    const baseTier = base.tiers[Math.min(idx, base.tiers.length - 1)]
+    const cacheReadRate =
+      typeof lt.cache === 'number' && Number.isFinite(lt.cache) && lt.cache >= 0
+        ? String(lt.cache)
+        : base.verified && baseTier?.cacheReadRate !== undefined
+          ? baseTier.cacheReadRate
+          : null
+    return {
+      minInputTokens,
+      maxInputTokens: lt.maxInput,
+      label: lt.label,
+      inputRate: String(lt.input),
+      cacheReadRate,
+      outputRate: String(lt.output)
+    }
+  })
+  return {
+    ...base,
+    verified: true,
+    verifiedAt: liveVersion?.replace(/^live-/, '') ?? base.verifiedAt,
+    pricingVersion: liveVersion ?? base.pricingVersion,
+    sourceUrl: live.sourceUrl || base.sourceUrl,
+    cacheWriteMult: live.cacheWriteMult ?? base.cacheWriteMult,
+    note: base.note || '自动同步零加价上游官方价表',
+    tiers
+  }
 }
 
 export function getPriceRecord(modelId: string): ModelPricingRecord {
@@ -911,7 +954,9 @@ export function calculateAgentSessionBill(
   )
   const reasoningPerTurn = Math.round(input.visibleOutputTokens * input.reasoningMultiplier)
   const billableOutputPerTurn = input.visibleOutputTokens + reasoningPerTurn
-  const cacheWriteMult = record.provider === 'claude' && input.promptCacheEnabled ? 1.25 : 1.0
+  const cacheWriteMult = input.promptCacheEnabled
+    ? (record.cacheWriteMult ?? (record.provider === 'claude' ? 1.25 : 1.0))
+    : 1.0
 
   let historyTokens = 0
   let totalUncached = 0
@@ -930,24 +975,26 @@ export function calculateAgentSessionBill(
 
     const repeatablePrefix = t === 1 ? 0 : input.systemAndToolsTokens + historyTokens
     const cachedRead = input.promptCacheEnabled ? Math.round(repeatablePrefix * hitRatio) : 0
-    const uncached = turnInput - cachedRead
-
-    totalUncached += uncached
-    totalCached += cachedRead
-    totalVisibleOut += input.visibleOutputTokens
-    totalReasoningOut += reasoningPerTurn
 
     const tier = selectPricingTier(record, turnInput)
     const inRate = parseNonNegativeRate(tier.inputRate)
     const caRate = parseNonNegativeRate(tier.cacheReadRate)
     const outRate = parseNonNegativeRate(tier.outputRate)
 
-    if (inRate === null || outRate === null || (cachedRead > 0 && caRate === null)) {
+    const effectiveCachedRead = caRate === null ? 0 : cachedRead
+    const effectiveUncached = turnInput - effectiveCachedRead
+    totalUncached += effectiveUncached
+    totalCached += effectiveCachedRead
+    totalVisibleOut += input.visibleOutputTokens
+    totalReasoningOut += reasoningPerTurn
+
+    if (inRate === null || outRate === null) {
       missingAny = true
     } else {
       const writeMult = t === 1 ? cacheWriteMult : 1.0
       const turnInCost =
-        (uncached / 1e6) * inRate * writeMult + (cachedRead / 1e6) * (caRate ?? inRate)
+        (effectiveUncached / 1e6) * inRate * writeMult +
+        (effectiveCachedRead / 1e6) * (caRate ?? inRate)
       const turnNoCacheInCost = (turnInput / 1e6) * inRate
       const turnOutCost = (billableOutputPerTurn / 1e6) * outRate
       singleRunWithCache += turnInCost + turnOutCost

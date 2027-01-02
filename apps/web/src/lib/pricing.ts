@@ -336,19 +336,19 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     modelId: 'gemini-3.8-flash',
     currency: 'USD',
     unit: '1M_TOKENS',
-    effectiveAt: '2027-01-02',
+    effectiveAt: '2027-01-01',
     verifiedAt: '2027-01-02',
     sourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
     verified: true,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: 'Google Gemini 3.8 Flash 标准付费档',
+    note: 'Google Gemini 3.8 Flash 标准付费档（2027-01-01 起输入/缓存读/输出均执行新价）',
     tiers: [
       {
         minInputTokens: 0,
         maxInputTokens: null,
         label: '标准价',
         inputRate: '1.5',
-        cacheReadRate: '0.075',
+        cacheReadRate: '0.15',
         outputRate: '7.5'
       }
     ]
@@ -358,19 +358,19 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     modelId: 'gemini-3.6-flash',
     currency: 'USD',
     unit: '1M_TOKENS',
-    effectiveAt: '2027-01-02',
+    effectiveAt: '2027-01-01',
     verifiedAt: '2027-01-02',
     sourceUrl: 'https://ai.google.dev/gemini-api/docs/pricing',
     verified: true,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: 'Google Gemini 3.6 Flash 标准付费档',
+    note: 'Google Gemini 3.6 Flash 标准付费档（2027-01-01 起输入/缓存读/输出均执行新价）',
     tiers: [
       {
         minInputTokens: 0,
         maxInputTokens: null,
         label: '标准价',
         inputRate: '1.5',
-        cacheReadRate: '0.075',
+        cacheReadRate: '0.15',
         outputRate: '7.5'
       }
     ]

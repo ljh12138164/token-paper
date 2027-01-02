@@ -283,12 +283,12 @@ var verifiedPrices = map[string]struct {
 		tiers: []rateTier{{0, "standard", 1.5, 0.075, 7.5}},
 	},
 	"gemini-3.8-flash": {
-		note: "Google Gemini 3.8 Flash standard paid tier",
-		tiers: []rateTier{{0, "standard", 1.5, 0.075, 7.5}},
+		note: "Google Gemini 3.8 Flash standard paid tier (2027-01-01 updated rate)",
+		tiers: []rateTier{{0, "standard", 1.5, 0.15, 7.5}},
 	},
 	"gemini-3.6-flash": {
-		note: "Google Gemini 3.6 Flash standard paid tier",
-		tiers: []rateTier{{0, "standard", 1.5, 0.075, 7.5}},
+		note: "Google Gemini 3.6 Flash standard paid tier (2027-01-01 updated rate)",
+		tiers: []rateTier{{0, "standard", 1.5, 0.15, 7.5}},
 	},
 	"gemini-3.1-pro-preview": {
 		note: "Google Gemini 3.1 Pro; >200K input switches to long-context tier",
@@ -416,6 +416,176 @@ func estimateCost(a costArgs) (costResult, error) {
 	return res, nil
 }
 
+type agentCostArgs struct {
+	Model                   string   `json:"model"`
+	Turns                   int      `json:"turns"`
+	SystemAndToolsTokens    int      `json:"systemAndToolsTokens"`
+	UserTurnTokens          int      `json:"userTurnTokens"`
+	ToolResultGrowthPerTurn int      `json:"toolResultGrowthPerTurn"`
+	VisibleOutputTokens     int      `json:"visibleOutputTokens"`
+	ReasoningMultiplier     float64  `json:"reasoningMultiplier,omitempty"`
+	PromptCacheEnabled      *bool    `json:"promptCacheEnabled,omitempty"`
+	CacheHitRatio           *float64 `json:"cacheHitRatio,omitempty"`
+	RunsCount               *int     `json:"runsCount,omitempty"`
+}
+
+type agentCostResult struct {
+	Model                       string   `json:"model"`
+	PricingVersion              string   `json:"pricingVersion"`
+	Verified                    bool     `json:"verified"`
+	Overflow                    bool     `json:"overflow"`
+	PeakTurnInputTokens         int      `json:"peakTurnInputTokens"`
+	PerTurnBillableOutputTokens int      `json:"perTurnBillableOutputTokens"`
+	TotalUncachedInputTokens    int      `json:"totalUncachedInputTokens"`
+	TotalCachedReadTokens       int      `json:"totalCachedReadTokens"`
+	TotalVisibleOutputTokens    int      `json:"totalVisibleOutputTokens"`
+	TotalReasoningOutputTokens  int      `json:"totalReasoningOutputTokens"`
+	RunsCount                   int      `json:"runsCount"`
+	SingleRunUSD                *float64 `json:"singleRunUsd"`
+	SingleRunNoCacheUSD         *float64 `json:"singleRunNoCacheUsd"`
+	BatchRunsUSD                *float64 `json:"batchRunsUsd"`
+	CacheSavingsPct             *float64 `json:"cacheSavingsPct"`
+	ReasoningSharePct           *float64 `json:"reasoningSharePct"`
+	Note                        string   `json:"note,omitempty"`
+}
+
+func estimateAgentCost(a agentCostArgs) (agentCostResult, error) {
+	if a.Turns < 1 || a.Turns > 50 {
+		return agentCostResult{}, errors.New("turns must be between 1 and 50")
+	}
+	if a.SystemAndToolsTokens < 0 || a.UserTurnTokens < 0 || a.ToolResultGrowthPerTurn < 0 || a.VisibleOutputTokens < 0 {
+		return agentCostResult{}, errors.New("token counts must be non-negative integers")
+	}
+	if math.IsNaN(a.ReasoningMultiplier) || math.IsInf(a.ReasoningMultiplier, 0) || a.ReasoningMultiplier < 0 || a.ReasoningMultiplier > 20 {
+		return agentCostResult{}, errors.New("reasoningMultiplier must be between 0 and 20")
+	}
+	cacheEnabled := true
+	if a.PromptCacheEnabled != nil {
+		cacheEnabled = *a.PromptCacheEnabled
+	}
+	hitRatio := 0.8
+	if a.CacheHitRatio != nil {
+		hitRatio = math.Max(0, math.Min(1, *a.CacheHitRatio))
+	}
+	runs := 1000
+	if a.RunsCount != nil {
+		if *a.RunsCount < 1 {
+			return agentCostResult{}, errors.New("runsCount must be >= 1")
+		}
+		runs = *a.RunsCount
+	}
+
+	reasoningPerTurn := int(math.Round(float64(a.VisibleOutputTokens) * a.ReasoningMultiplier))
+	billableOutPerTurn := a.VisibleOutputTokens + reasoningPerTurn
+	isClaude := strings.HasPrefix(a.Model, "claude-")
+	cacheWriteMult := 1.0
+	if isClaude && cacheEnabled {
+		cacheWriteMult = 1.25
+	}
+
+	entry, verified := verifiedPrices[a.Model]
+	historyTokens := 0
+	peakInput := 0
+	totalUncached := 0
+	totalCached := 0
+	totalVisibleOut := 0
+	totalReasoningOut := 0
+	singleWithCache := 0.0
+	singleNoCache := 0.0
+	totalReasoningCost := 0.0
+
+	for t := 1; t <= a.Turns; t++ {
+		turnInput := a.SystemAndToolsTokens + historyTokens + a.UserTurnTokens
+		if turnInput > peakInput {
+			peakInput = turnInput
+		}
+		repeatable := 0
+		if t > 1 {
+			repeatable = a.SystemAndToolsTokens + historyTokens
+		}
+		cachedRead := 0
+		if cacheEnabled {
+			cachedRead = int(math.Round(float64(repeatable) * hitRatio))
+		}
+		uncached := turnInput - cachedRead
+		totalUncached += uncached
+		totalCached += cachedRead
+		totalVisibleOut += a.VisibleOutputTokens
+		totalReasoningOut += reasoningPerTurn
+
+		if verified {
+			chosen := entry.tiers[len(entry.tiers)-1]
+			for _, tier := range entry.tiers {
+				if tier.maxInput == 0 || turnInput <= tier.maxInput {
+					chosen = tier
+					break
+				}
+			}
+			writeMult := 1.0
+			if t == 1 {
+				writeMult = cacheWriteMult
+			}
+			turnInCost := (float64(uncached)/1e6)*chosen.input*writeMult + (float64(cachedRead)/1e6)*chosen.cache
+			turnNoCacheInCost := (float64(turnInput) / 1e6) * chosen.input
+			turnOutCost := (float64(billableOutPerTurn) / 1e6) * chosen.output
+			singleWithCache += turnInCost + turnOutCost
+			singleNoCache += turnNoCacheInCost + turnOutCost
+			totalReasoningCost += (float64(reasoningPerTurn) / 1e6) * chosen.output
+		}
+		historyTokens += a.UserTurnTokens + a.VisibleOutputTokens + a.ToolResultGrowthPerTurn
+	}
+
+	overflow := false
+	if c := active.Load(); c != nil {
+		for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra} {
+			for _, m := range group {
+				if m.ID != a.Model {
+					continue
+				}
+				if (m.MaxOutput > 0 && billableOutPerTurn > m.MaxOutput) || (m.Context > 0 && peakInput+billableOutPerTurn > m.Context) {
+					overflow = true
+				}
+			}
+		}
+	}
+
+	res := agentCostResult{
+		Model:                       a.Model,
+		PricingVersion:              pricingCatalogVersion,
+		Verified:                    verified,
+		Overflow:                    overflow,
+		PeakTurnInputTokens:         peakInput,
+		PerTurnBillableOutputTokens: billableOutPerTurn,
+		TotalUncachedInputTokens:    totalUncached,
+		TotalCachedReadTokens:       totalCached,
+		TotalVisibleOutputTokens:    totalVisibleOut,
+		TotalReasoningOutputTokens:  totalReasoningOut,
+		RunsCount:                   runs,
+	}
+	if !verified {
+		res.Note = "No verified official rate for this model; USD totals are null"
+		return res, nil
+	}
+	res.Note = entry.note
+	sWith := roundUSD(singleWithCache)
+	sNo := roundUSD(singleNoCache)
+	batch := roundUSD(singleWithCache * float64(runs))
+	savingsPct := 0.0
+	if singleNoCache > 0 {
+		savingsPct = math.Round(((math.Max(0, singleNoCache-singleWithCache)/singleNoCache)*100)*10) / 10
+	}
+	reasonPct := 0.0
+	if singleWithCache > 0 {
+		reasonPct = math.Round(((totalReasoningCost/singleWithCache)*100)*10) / 10
+	}
+	res.SingleRunUSD = &sWith
+	res.SingleRunNoCacheUSD = &sNo
+	res.BatchRunsUSD = &batch
+	res.CacheSavingsPct = &savingsPct
+	res.ReasoningSharePct = &reasonPct
+	return res, nil
+}
+
 func handler() http.Handler {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "token-paper", Version: "1.2.0"}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_models", Description: "List model IDs, token limits and catalog date. No inference."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, catalog, error) {
@@ -427,6 +597,10 @@ func handler() http.Handler {
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "estimate_cost", Description: "Estimate per-request and period USD API cost using verified official pricing (2027-01-02-v2: GPT-6, Claude 5.6/5.5, Gemini 4/3.x, DeepSeek V4) or optional custom overrides. Unknown prices return null instead of $0."}, func(_ context.Context, _ *mcp.CallToolRequest, a costArgs) (*mcp.CallToolResult, costResult, error) {
 		r, e := estimateCost(a)
+		return nil, r, e
+	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "estimate_agent_cost", Description: "Simulate multi-turn Agent & reasoning workloads (linear context growth, prompt cache hit savings, reasoning output cost share, overflow detection, and batch 1,000-run USD total) using verified official pricing."}, func(_ context.Context, _ *mcp.CallToolRequest, a agentCostArgs) (*mcp.CallToolResult, agentCostResult, error) {
+		r, e := estimateAgentCost(a)
 		return nil, r, e
 	})
 	codec, err := tokenizer.Get(tokenizer.O200kBase)

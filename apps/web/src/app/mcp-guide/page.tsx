@@ -34,6 +34,10 @@ export default function Guide() {
           [
             'context_budget',
             '传入 model、inputTokens 和可选的 reserveOutput，检查剩余输入空间。例如输入 930000，gpt-6.2-sol 会超出 8000。'
+          ],
+          [
+            'estimate_cost',
+            '传入 model、inputTokens、cachedReadTokens、outputTokens、requestsPerDay 和 days，基于已核验官方价表（含长上下文阶梯）或自定义单价估算单次与周期费用；未知单价显式返回 null，绝不按免费计算。'
           ]
         ].map(([name, description]) => (
           <div key={name}>

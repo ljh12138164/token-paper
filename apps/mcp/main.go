@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -180,13 +181,202 @@ func findDeepSeekModel(modelID string) (model, bool) {
 	return model{}, false
 }
 
+type costArgs struct {
+	Model              string   `json:"model"`
+	InputTokens        int      `json:"inputTokens"`
+	CachedReadTokens   int      `json:"cachedReadTokens,omitempty"`
+	OutputTokens       int      `json:"outputTokens"`
+	RequestsPerDay     *int     `json:"requestsPerDay,omitempty"`
+	Days               *int     `json:"days,omitempty"`
+	InputRatePer1M     *float64 `json:"inputRatePer1M,omitempty"`
+	CacheReadRatePer1M *float64 `json:"cacheReadRatePer1M,omitempty"`
+	OutputRatePer1M    *float64 `json:"outputRatePer1M,omitempty"`
+}
+type costResult struct {
+	Model               string   `json:"model"`
+	PricingVersion      string   `json:"pricingVersion"`
+	Tier                string   `json:"tier"`
+	Verified            bool     `json:"verified"`
+	IsLocalAssumption   bool     `json:"isLocalAssumption"`
+	UncachedInputTokens int      `json:"uncachedInputTokens"`
+	CachedReadTokens    int      `json:"cachedReadTokens"`
+	OutputTokens        int      `json:"outputTokens"`
+	TotalRequests       int      `json:"totalRequests"`
+	PerRequestTotalUSD  *float64 `json:"perRequestTotalUsd"`
+	PeriodTotalUSD      *float64 `json:"periodTotalUsd"`
+	Note                string   `json:"note,omitempty"`
+}
+
+type rateTier struct {
+	maxInput   int // 0 means unbounded
+	label      string
+	input, cache, output float64
+}
+
+const pricingCatalogVersion = "2027-01-02-v1"
+
+var verifiedPrices = map[string]struct {
+	note  string
+	tiers []rateTier
+}{
+	"gpt-6.3-astra": {
+		note: "OpenAI official pricing; >272K input switches to long-context tier",
+		tiers: []rateTier{
+			{272000, "short (<=272K)", 8, 0.4, 40},
+			{0, "long (>272K)", 16, 0.8, 60},
+		},
+	},
+	"gpt-6.2-sol": {
+		note: "OpenAI official pricing; >272K input switches to long-context tier",
+		tiers: []rateTier{
+			{272000, "short (<=272K)", 2, 0.1, 10},
+			{0, "long (>272K)", 4, 0.2, 15},
+		},
+	},
+	"gpt-6.1-terra": {
+		note: "OpenAI official pricing; >272K input switches to long-context tier",
+		tiers: []rateTier{
+			{272000, "short (<=272K)", 1, 0.05, 5},
+			{0, "long (>272K)", 2, 0.1, 7.5},
+		},
+	},
+	"gpt-6-luna": {
+		note: "OpenAI official pricing; >272K input switches to long-context tier",
+		tiers: []rateTier{
+			{272000, "short (<=272K)", 0.1, 0.01, 0.5},
+			{0, "long (>272K)", 0.2, 0.02, 0.75},
+		},
+	},
+	"deepseek-flash": {
+		note: "DeepSeek-V4.1-Flash-1214 peak rate; off-peak/weekends/CN holidays are 50% off",
+		tiers: []rateTier{{0, "standard (peak)", 0.3, 0.006, 1.2}},
+	},
+	"deepseek-v4-pro": {
+		note: "DeepSeek-V4-Pro-0813 peak rate; off-peak/weekends/CN holidays are 50% off",
+		tiers: []rateTier{{0, "standard (peak)", 1.32, 0.044, 3.96}},
+	},
+}
+
+func roundUSD(v float64) float64 {
+	return math.Round(v*1e9) / 1e9
+}
+
+func estimateCost(a costArgs) (costResult, error) {
+	if a.InputTokens < 0 || a.CachedReadTokens < 0 || a.OutputTokens < 0 {
+		return costResult{}, errors.New("token counts must be non-negative integers")
+	}
+	if a.CachedReadTokens > a.InputTokens {
+		return costResult{}, errors.New("cachedReadTokens cannot exceed inputTokens")
+	}
+	reqPerDay := 1
+	if a.RequestsPerDay != nil {
+		if *a.RequestsPerDay < 0 {
+			return costResult{}, errors.New("requestsPerDay must be non-negative")
+		}
+		reqPerDay = *a.RequestsPerDay
+	}
+	days := 30
+	if a.Days != nil {
+		if *a.Days < 0 {
+			return costResult{}, errors.New("days must be non-negative")
+		}
+		days = *a.Days
+	}
+	if c := active.Load(); c != nil {
+		for _, group := range [][]model{c.GPT, c.DeepSeek, c.Gemini, c.Extra} {
+			for _, m := range group {
+				if m.ID != a.Model {
+					continue
+				}
+				if a.OutputTokens > m.MaxOutput {
+					return costResult{}, errors.New("outputTokens exceeds model maxOutput")
+				}
+				if a.InputTokens > m.Context-a.OutputTokens {
+					return costResult{}, errors.New("inputTokens + outputTokens exceeds model contextWindow")
+				}
+			}
+		}
+	}
+	uncached := a.InputTokens - a.CachedReadTokens
+	totalReqs := reqPerDay * days
+	res := costResult{
+		Model:               a.Model,
+		PricingVersion:      pricingCatalogVersion,
+		UncachedInputTokens: uncached,
+		CachedReadTokens:    a.CachedReadTokens,
+		OutputTokens:        a.OutputTokens,
+		TotalRequests:       totalReqs,
+	}
+	var inR, caR, outR *float64
+	if entry, ok := verifiedPrices[a.Model]; ok {
+		res.Verified = true
+		res.Note = entry.note
+		chosen := entry.tiers[len(entry.tiers)-1]
+		for _, tier := range entry.tiers {
+			if tier.maxInput == 0 || a.InputTokens <= tier.maxInput {
+				chosen = tier
+				break
+			}
+		}
+		res.Tier = chosen.label
+		vIn, vCa, vOut := chosen.input, chosen.cache, chosen.output
+		inR, caR, outR = &vIn, &vCa, &vOut
+	} else {
+		res.Tier = "unknown"
+		res.Note = "No verified official rate for this model; pass custom rates to simulate"
+	}
+	if a.InputRatePer1M != nil {
+		if *a.InputRatePer1M < 0 {
+			return costResult{}, errors.New("rates must be non-negative")
+		}
+		inR = a.InputRatePer1M
+		res.IsLocalAssumption = true
+	}
+	if a.CacheReadRatePer1M != nil {
+		if *a.CacheReadRatePer1M < 0 {
+			return costResult{}, errors.New("rates must be non-negative")
+		}
+		caR = a.CacheReadRatePer1M
+		res.IsLocalAssumption = true
+	}
+	if a.OutputRatePer1M != nil {
+		if *a.OutputRatePer1M < 0 {
+			return costResult{}, errors.New("rates must be non-negative")
+		}
+		outR = a.OutputRatePer1M
+		res.IsLocalAssumption = true
+	}
+	if (uncached > 0 && inR == nil) || (a.CachedReadTokens > 0 && caR == nil) || (a.OutputTokens > 0 && outR == nil) {
+		return res, nil
+	}
+	var perReq float64
+	if uncached > 0 {
+		perReq += (float64(uncached) / 1e6) * (*inR)
+	}
+	if a.CachedReadTokens > 0 {
+		perReq += (float64(a.CachedReadTokens) / 1e6) * (*caR)
+	}
+	if a.OutputTokens > 0 {
+		perReq += (float64(a.OutputTokens) / 1e6) * (*outR)
+	}
+	pReq := roundUSD(perReq)
+	pTot := roundUSD(perReq * float64(totalReqs))
+	res.PerRequestTotalUSD = &pReq
+	res.PeriodTotalUSD = &pTot
+	return res, nil
+}
+
 func handler() http.Handler {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "token-paper", Version: "1.1.0"}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "token-paper", Version: "1.2.0"}, nil)
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_models", Description: "List model IDs, token limits and catalog date. No inference."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, catalog, error) {
 		return nil, *active.Load(), nil
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "context_budget", Description: "Check a token count plus optional output reserve for a listed model."}, func(_ context.Context, _ *mcp.CallToolRequest, a budgetArgs) (*mcp.CallToolResult, budgetResult, error) {
 		r, e := budget(a)
+		return nil, r, e
+	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "estimate_cost", Description: "Estimate per-request and period USD API cost using verified official pricing (2027-01-02-v1) or optional custom overrides. Unknown prices return null instead of $0."}, func(_ context.Context, _ *mcp.CallToolRequest, a costArgs) (*mcp.CallToolResult, costResult, error) {
+		r, e := estimateCost(a)
 		return nil, r, e
 	})
 	codec, err := tokenizer.Get(tokenizer.O200kBase)

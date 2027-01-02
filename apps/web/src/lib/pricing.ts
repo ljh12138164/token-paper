@@ -24,7 +24,7 @@ export type ModelPricingRecord = {
   tiers: PricingTier[]
 }
 
-export const PRICING_CATALOG_VERSION = '2027-01-01-v1'
+export const PRICING_CATALOG_VERSION = '2027-01-02-v1'
 
 export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
   'gpt-6.3-astra': {
@@ -92,20 +92,28 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     modelId: 'gpt-6.1-terra',
     currency: 'USD',
     unit: '1M_TOKENS',
-    effectiveAt: '2027-01-01',
-    verifiedAt: null,
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
     sourceUrl: 'https://openai.com/api/pricing/',
-    verified: false,
+    verified: true,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: '单价待官方核实，可临时填写本机假设价试算',
+    note: '单次总输入 > 272,000 Token 时整次按长上下文档计费',
     tiers: [
       {
         minInputTokens: 0,
+        maxInputTokens: 272_000,
+        label: '短上下文 (≤272K)',
+        inputRate: '1',
+        cacheReadRate: '0.05',
+        outputRate: '5'
+      },
+      {
+        minInputTokens: 272_001,
         maxInputTokens: null,
-        label: '待核实',
-        inputRate: null,
-        cacheReadRate: null,
-        outputRate: null
+        label: '长上下文 (>272K)',
+        inputRate: '2',
+        cacheReadRate: '0.1',
+        outputRate: '7.5'
       }
     ]
   },
@@ -114,20 +122,28 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     modelId: 'gpt-6-luna',
     currency: 'USD',
     unit: '1M_TOKENS',
-    effectiveAt: '2027-01-01',
-    verifiedAt: null,
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
     sourceUrl: 'https://openai.com/api/pricing/',
-    verified: false,
+    verified: true,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: '单价待官方核实，可临时填写本机假设价试算',
+    note: '单次总输入 > 272,000 Token 时整次按长上下文档计费',
     tiers: [
       {
         minInputTokens: 0,
+        maxInputTokens: 272_000,
+        label: '短上下文 (≤272K)',
+        inputRate: '0.1',
+        cacheReadRate: '0.01',
+        outputRate: '0.5'
+      },
+      {
+        minInputTokens: 272_001,
         maxInputTokens: null,
-        label: '待核实',
-        inputRate: null,
-        cacheReadRate: null,
-        outputRate: null
+        label: '长上下文 (>272K)',
+        inputRate: '0.2',
+        cacheReadRate: '0.02',
+        outputRate: '0.75'
       }
     ]
   },
@@ -136,20 +152,20 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     modelId: 'deepseek-flash',
     currency: 'USD',
     unit: '1M_TOKENS',
-    effectiveAt: '2027-01-01',
-    verifiedAt: null,
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
     sourceUrl: 'https://api-docs.deepseek.com/quick_start/pricing/',
-    verified: false,
+    verified: true,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: '请按官网当前峰谷价核对，默认不假定为官方现价',
+    note: '按 DeepSeek-V4.1-Flash-1214 官方高峰价计费；非高峰/周末/中国法定节假日 5 折（输入 $0.15 / 缓存 $0.003 / 输出 $0.60）',
     tiers: [
       {
         minInputTokens: 0,
         maxInputTokens: null,
-        label: '参考价（待核实）',
-        inputRate: null,
-        cacheReadRate: null,
-        outputRate: null
+        label: '标准价（高峰）',
+        inputRate: '0.3',
+        cacheReadRate: '0.006',
+        outputRate: '1.2'
       }
     ]
   },
@@ -158,20 +174,20 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     modelId: 'deepseek-v4-pro',
     currency: 'USD',
     unit: '1M_TOKENS',
-    effectiveAt: '2027-01-01',
-    verifiedAt: null,
+    effectiveAt: '2027-01-02',
+    verifiedAt: '2027-01-02',
     sourceUrl: 'https://api-docs.deepseek.com/quick_start/pricing/',
-    verified: false,
+    verified: true,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: '请按官网当前峰谷价核对，默认不假定为官方现价',
+    note: '按 DeepSeek-V4-Pro-0813 官方高峰价计费；非高峰/周末/中国法定节假日 5 折（输入 $0.66 / 缓存 $0.022 / 输出 $1.98）',
     tiers: [
       {
         minInputTokens: 0,
         maxInputTokens: null,
-        label: '参考价（待核实）',
-        inputRate: null,
-        cacheReadRate: null,
-        outputRate: null
+        label: '标准价（高峰）',
+        inputRate: '1.32',
+        cacheReadRate: '0.044',
+        outputRate: '3.96'
       }
     ]
   },
@@ -180,12 +196,12 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     modelId: 'qwen-3.5',
     currency: 'USD',
     unit: '1M_TOKENS',
-    effectiveAt: '2027-01-01',
+    effectiveAt: '2027-01-02',
     verifiedAt: null,
     sourceUrl: 'https://help.aliyun.com/zh/model-studio/model-pricing',
     verified: false,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: '单价依渠道与部署方式不同，默认未知',
+    note: '系列别名覆盖多个子档位（Flash $0.1/$0.4、Plus $0.4/$2.4、397B $0.6/$3.6），请按具体规格填写本机假设价',
     tiers: [
       {
         minInputTokens: 0,
@@ -202,12 +218,12 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     modelId: 'glm-5',
     currency: 'USD',
     unit: '1M_TOKENS',
-    effectiveAt: '2027-01-01',
+    effectiveAt: '2027-01-02',
     verifiedAt: null,
     sourceUrl: 'https://open.bigmodel.cn/pricing',
     verified: false,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: '单价依渠道与部署方式不同，默认未知',
+    note: '系列别名覆盖多个子档位（Flash $0.15/$0.5、旗舰约 $1.4/$4.4），请按具体规格填写本机假设价',
     tiers: [
       {
         minInputTokens: 0,
@@ -224,12 +240,12 @@ export const VERSIONED_PRICE_TABLE: Record<string, ModelPricingRecord> = {
     modelId: 'kimi-k3',
     currency: 'USD',
     unit: '1M_TOKENS',
-    effectiveAt: '2027-01-01',
+    effectiveAt: '2027-01-02',
     verifiedAt: null,
     sourceUrl: 'https://platform.moonshot.cn/docs/pricing/chat',
     verified: false,
     pricingVersion: PRICING_CATALOG_VERSION,
-    note: '单价依渠道与部署方式不同，默认未知',
+    note: '系列别名覆盖多个子档位（标准/Pro 约 $2–$3 输入、$15 输出），请按具体规格填写本机假设价',
     tiers: [
       {
         minInputTokens: 0,

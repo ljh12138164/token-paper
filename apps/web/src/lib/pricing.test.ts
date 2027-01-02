@@ -98,7 +98,7 @@ describe('versioned API billing calculator', () => {
   })
 
   it('never displays unknown rates as free and validates C <= I and context limit', () => {
-    const unknown = VERSIONED_PRICE_TABLE['gpt-6-luna']
+    const unknown = VERSIONED_PRICE_TABLE['qwen-3.5']
     const bill = calculateApiBill(unknown, {
       totalInputTokens: 10_000,
       cachedReadTokens: 0,
@@ -131,7 +131,7 @@ describe('versioned API billing calculator', () => {
   })
 
   it('marks local rate overrides as assumptions without mutating the price table', () => {
-    const unknown = VERSIONED_PRICE_TABLE['gpt-6-luna']
+    const unknown = VERSIONED_PRICE_TABLE['qwen-3.5']
     const overridden = calculateApiBill(unknown, {
       totalInputTokens: 10_000,
       cachedReadTokens: 4_000,
@@ -161,6 +161,31 @@ describe('versioned API billing calculator', () => {
     expect(params.get('v')).toBe(PRICING_CATALOG_VERSION)
     expect(params.get('i')).toBe('10000')
     expect(params.get('text')).toBeNull()
+  })
+
+  it('includes verified official pricing for gpt-6.1-terra, gpt-6-luna, and deepseek v4 models', () => {
+    for (const id of ['gpt-6.1-terra', 'gpt-6-luna', 'deepseek-flash', 'deepseek-v4-pro']) {
+      const rec = VERSIONED_PRICE_TABLE[id]
+      expect(rec.verified).toBe(true)
+      expect(rec.verifiedAt).toBe('2027-01-02')
+      const bill = calculateApiBill(rec, {
+        totalInputTokens: 1_000_000,
+        cachedReadTokens: 0,
+        outputTokens: 1_000_000,
+        requestsPerDay: 1,
+        days: 1
+      })
+      expect(bill.valid).toBe(true)
+      expect(bill.perRequest.total).not.toBeNull()
+    }
+    const dsFlash = calculateApiBill(VERSIONED_PRICE_TABLE['deepseek-flash'], {
+      totalInputTokens: 1_000_000,
+      cachedReadTokens: 0,
+      outputTokens: 1_000_000,
+      requestsPerDay: 1,
+      days: 1
+    })
+    expect(dsFlash.perRequest.total).toBe(1.5)
   })
 })
 

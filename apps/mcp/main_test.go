@@ -25,10 +25,13 @@ func TestService(t *testing.T) {
 		code         int
 		want         string
 	}{
-		{`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "", 200, "context_budget"},
+		{`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, "", 200, "estimate_cost"},
 		{`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"count_tokens","arguments":{"text":"你好，世界"}}}`, "", 200, `"tokens":3`},
 		{`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"count_tokens","arguments":{"text":"hi","model":"gemini-3.8-flash"}}}`, "", 200, "GEMINI_API_KEY not set"},
 		{`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"count_tokens","arguments":{"text":"hi","model":"unknown-foo"}}}`, "", 200, "unsupported model"},
+		{`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"estimate_cost","arguments":{"model":"gpt-6.1-terra","inputTokens":10000,"cachedReadTokens":4000,"outputTokens":1000,"requestsPerDay":100,"days":30,"inputRatePer1M":2,"cacheReadRatePer1M":0.5,"outputRatePer1M":8}}}`, "", 200, `"periodTotalUsd":66`},
+		{`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"estimate_cost","arguments":{"model":"deepseek-flash","inputTokens":500000,"outputTokens":100000,"requestsPerDay":1,"days":1}}}`, "", 200, `"perRequestTotalUsd":0.27`},
+		{`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"estimate_cost","arguments":{"model":"qwen-3.5","inputTokens":1000,"outputTokens":100}}}`, "", 200, `"perRequestTotalUsd":null`},
 		{strings.Repeat("a", 65537), "", 413, ""},
 		{"{}", "https://invalid.example", 403, ""},
 	} {

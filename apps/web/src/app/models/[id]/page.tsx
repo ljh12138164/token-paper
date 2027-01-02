@@ -47,11 +47,7 @@ function fmtUsd(v: number | null): string {
   return `$${v.toFixed(2)}`
 }
 
-export default async function ModelDetailPage({
-  params
-}: {
-  params: Promise<{ id: string }>
-}) {
+export default async function ModelDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const model = initialModels.find((m) => m.id === id)
   if (!model) notFound()
@@ -155,7 +151,9 @@ export default async function ModelDetailPage({
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3 dark:border-white/10 dark:bg-[#0c101a]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">官方分层 API 单价（USD / 1M Tokens）</h2>
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            官方分层 API 单价（USD / 1M Tokens）
+          </h2>
           {record.sourceUrl && (
             <a
               href={record.sourceUrl}
@@ -181,9 +179,15 @@ export default async function ModelDetailPage({
               {record.tiers.map((tier) => (
                 <tr key={tier.label} className="border-b border-slate-100 dark:border-white/5">
                   <td className="py-2.5 pr-4 text-slate-900 dark:text-white">{tier.label}</td>
-                  <td className="py-2.5 pr-4">{tier.inputRate !== null ? `$${tier.inputRate}` : '待核实'}</td>
-                  <td className="py-2.5 pr-4">{tier.cacheReadRate !== null ? `$${tier.cacheReadRate}` : '待核实'}</td>
-                  <td className="py-2.5">{tier.outputRate !== null ? `$${tier.outputRate}` : '待核实'}</td>
+                  <td className="py-2.5 pr-4">
+                    {tier.inputRate !== null ? `$${tier.inputRate}` : '待核实'}
+                  </td>
+                  <td className="py-2.5 pr-4">
+                    {tier.cacheReadRate !== null ? `$${tier.cacheReadRate}` : '待核实'}
+                  </td>
+                  <td className="py-2.5">
+                    {tier.outputRate !== null ? `$${tier.outputRate}` : '待核实'}
+                  </td>
                 </tr>
               ))}
             </tbody>

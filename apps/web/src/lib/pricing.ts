@@ -905,7 +905,10 @@ export function calculateAgentSessionBill(
     return { ...empty, error: 'Agent 参数无效（轮数 1–50，Token 数为非负整数）' }
   }
 
-  const hitRatio = Math.min(1, Math.max(0, Number.isFinite(input.cacheHitRatio) ? input.cacheHitRatio : 0))
+  const hitRatio = Math.min(
+    1,
+    Math.max(0, Number.isFinite(input.cacheHitRatio) ? input.cacheHitRatio : 0)
+  )
   const reasoningPerTurn = Math.round(input.visibleOutputTokens * input.reasoningMultiplier)
   const billableOutputPerTurn = input.visibleOutputTokens + reasoningPerTurn
   const cacheWriteMult = record.provider === 'claude' && input.promptCacheEnabled ? 1.25 : 1.0
@@ -943,7 +946,8 @@ export function calculateAgentSessionBill(
       missingAny = true
     } else {
       const writeMult = t === 1 ? cacheWriteMult : 1.0
-      const turnInCost = (uncached / 1e6) * inRate * writeMult + (cachedRead / 1e6) * (caRate ?? inRate)
+      const turnInCost =
+        (uncached / 1e6) * inRate * writeMult + (cachedRead / 1e6) * (caRate ?? inRate)
       const turnNoCacheInCost = (turnInput / 1e6) * inRate
       const turnOutCost = (billableOutputPerTurn / 1e6) * outRate
       singleRunWithCache += turnInCost + turnOutCost
@@ -952,7 +956,8 @@ export function calculateAgentSessionBill(
     }
 
     // Reasoning tokens are billed as output but NOT carried into subsequent turns' prompt history.
-    historyTokens += input.userTurnTokens + input.visibleOutputTokens + input.toolResultGrowthPerTurn
+    historyTokens +=
+      input.userTurnTokens + input.visibleOutputTokens + input.toolResultGrowthPerTurn
   }
 
   const overflow =
@@ -974,7 +979,8 @@ export function calculateAgentSessionBill(
   }
 
   const savingsUsd = Math.max(0, singleRunNoCache - singleRunWithCache)
-  const savingsPct = singleRunNoCache > 0 ? Math.round((savingsUsd / singleRunNoCache) * 1000) / 10 : 0
+  const savingsPct =
+    singleRunNoCache > 0 ? Math.round((savingsUsd / singleRunNoCache) * 1000) / 10 : 0
   const reasoningSharePct =
     singleRunWithCache > 0 ? Math.round((totalReasoningCost / singleRunWithCache) * 1000) / 10 : 0
 

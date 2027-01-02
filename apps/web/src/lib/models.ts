@@ -7,10 +7,10 @@ import {
   fallbackUpdated,
   initialModels,
   type LocalTokenizer,
-  makeModels,
   type ModelDefinition,
   type ModelId,
   type ModelProvider,
+  makeModels,
   modelGroups,
   providerLinks
 } from './models-data'
@@ -18,12 +18,12 @@ import {
 export {
   defaultModel,
   initialModels,
-  modelGroups,
-  providerLinks,
   type LocalTokenizer,
   type ModelDefinition,
   type ModelId,
-  type ModelProvider
+  type ModelProvider,
+  modelGroups,
+  providerLinks
 }
 
 export function useCatalog(id: string) {

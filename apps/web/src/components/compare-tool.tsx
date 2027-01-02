@@ -654,7 +654,10 @@ export function CompareTool() {
               </div>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              计算模型：每轮历史上下文线性累计（含 System+Tools、用户输入、可见输出与工具回传），思考 Token 按输出单价计费但不带入下轮历史；Claude 开启缓存时首轮写入按 1.25x 计算，后续轮次按缓存读价计费。
+              计算模型：每轮历史上下文线性累计（含
+              System+Tools、用户输入、可见输出与工具回传），思考 Token
+              按输出单价计费但不带入下轮历史；Claude 开启缓存时首轮写入按 1.25x
+              计算，后续轮次按缓存读价计费。
             </p>
           </div>
         ) : (
@@ -712,8 +715,8 @@ export function CompareTool() {
                     className="w-full border-b border-slate-300 bg-transparent py-2 font-mono text-4xl font-bold tabular-nums text-cyan-700 outline-none focus:border-cyan-500 dark:border-white/15 dark:text-cyan-300"
                   />
                   <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    单次总输入按每条请求独立选档（如 GPT-6 超过 272K、Gemini 3.1 Pro 超过 200K、Claude
-                    Haiku 5.5 超过 100K 自动切换长上下文档），再乘以日请求数和天数。
+                    单次总输入按每条请求独立选档（如 GPT-6 超过 272K、Gemini 3.1 Pro 超过
+                    200K、Claude Haiku 5.5 超过 100K 自动切换长上下文档），再乘以日请求数和天数。
                   </p>
                 </div>
               )}
@@ -889,9 +892,7 @@ export function CompareTool() {
               每 {(agentConfig.runsCount ?? 1000).toLocaleString('zh-CN')} 次 Agent
               任务全模型成本排行榜
             </h2>
-            <span className="font-mono text-xs text-slate-500">
-              按总成本升序（超窗口模型置后）
-            </span>
+            <span className="font-mono text-xs text-slate-500">按总成本升序（超窗口模型置后）</span>
           </div>
           <table className="w-full min-w-[960px] border-collapse text-left text-sm">
             <thead>
@@ -937,9 +938,14 @@ export function CompareTool() {
                       )}
                     </div>
                     <p className="mt-1 text-xs text-slate-500">
-                      累计输入 {(sim.totalUncachedInputTokens + sim.totalCachedReadTokens).toLocaleString('zh-CN')}
+                      累计输入{' '}
+                      {(sim.totalUncachedInputTokens + sim.totalCachedReadTokens).toLocaleString(
+                        'zh-CN'
+                      )}
                       （缓存 {sim.totalCachedReadTokens.toLocaleString('zh-CN')}） · 计费输出{' '}
-                      {(sim.totalVisibleOutputTokens + sim.totalReasoningOutputTokens).toLocaleString('zh-CN')}
+                      {(
+                        sim.totalVisibleOutputTokens + sim.totalReasoningOutputTokens
+                      ).toLocaleString('zh-CN')}
                     </p>
                   </td>
                   <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
